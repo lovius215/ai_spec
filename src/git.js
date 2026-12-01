@@ -77,7 +77,7 @@ function pushBranchToRemote(cwd, remote, branch) {
 
 function detectMainBranch(cwd) {
   for (const b of ["main", "master"]) {
-    const res = spawnSync("git", ["rev-parse", "--verify", b], { cwd, encoding: "utf8" });
+    const res = spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/heads/${b}`], { cwd, encoding: "utf8" });
     if (res.status === 0) return b;
   }
   return null;

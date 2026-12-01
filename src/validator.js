@@ -236,7 +236,7 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
         if (startCount !== 1 || endCount !== 1) {
           issues.push(`uml/${f} 違反單檔單圖原則 (@start=${startCount}, @end=${endCount})`);
         } else {
-          const bodyMatch = pumlText.match(/@start\w+[^\r\n]*\r?\n([\s\S]*?)\r?\n@end\w+/i);
+          const bodyMatch = pumlText.match(/@start\w+[^\r\n]*\r?\n([\s\S]*?)\r?\n[ \t]*@end\w+/i);
           const bodyText = bodyMatch ? bodyMatch[1] : "";
           const strippedComments = bodyText
             .replace(/\/'[\s\S]*?'\//g, "")

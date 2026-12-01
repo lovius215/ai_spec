@@ -2353,3 +2353,94 @@ test("#35 scc auto-merges + deletes local/remote feature branch, falls back on p
     fs.rmSync(cnDir, { recursive: true, force: true });
   }
 });
+
+test("#36 revise anchors to main (no unrelated feature leak) & aborts on checkout failure, --revise= works, empty extractMergeStrategy defaults to auto-merge, indented @enduml allowed, detectMainBranch ignores tag, and offline fallback message", () => {
+  const { detectMainBranch } = require("../src/git");
+
+  // 1. Empty string extractMergeStrategy matches auto-merge default
+  assert.equal(extractMergeStrategy(""), "auto-merge");
+  assert.equal(extractMergeStrategy(null), "auto-merge");
+
+  const bareRemote = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-36-remote-"));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-36-work-"));
+  try {
+    execFileSync("git", ["init", "--bare"], { cwd: bareRemote });
+    execFileSync("git", ["init", "-b", "master"], { cwd: workDir });
+    execFileSync("git", ["config", "user.email", "sa@example.com"], { cwd: workDir });
+    execFileSync("git", ["config", "user.name", "Senior SA"], { cwd: workDir });
+    execFileSync("git", ["remote", "add", "origin", bareRemote], { cwd: workDir });
+
+    assert.equal(runCli(workDir, ["init", "--lang", "zh-TW"]).status, 0);
+    execFileSync("git", ["add", "-A"], { cwd: workDir });
+    execFileSync("git", ["commit", "-m", "chore: init"], { cwd: workDir });
+    execFileSync("git", ["push", "-u", "origin", "master"], { cwd: workDir });
+
+    // 2. Tag named "main" must NOT fool detectMainBranch when real branch is "master"
+    execFileSync("git", ["tag", "main"], { cwd: workDir });
+    assert.equal(detectMainBranch(workDir), "master");
+
+    // Seed REQ-001-login on master (with indented @enduml to verify Fix #5)
+    assert.equal(runCli(workDir, ["new", "--name", "login", "--branch", "--no-ui"]).status, 0);
+    const pumlDraft = path.join(workDir, "project", "login", "uml", "sequence.puml");
+    fs.writeFileSync(pumlDraft, "@startuml\n  Alice -> Bob : Login\n  @enduml\n", "utf8");
+    const finLogin = runCli(workDir, ["finalize", "--name", "login"]);
+    assert.equal(finLogin.status, 0, finLogin.stderr);
+
+    const checkIndented = runCli(workDir, ["check", "--strict", "--json"]);
+    assert.equal(checkIndented.status, 0, checkIndented.stdout + checkIndented.stderr);
+
+    // 3. Running revise from an unrelated feature branch (feat/other) must anchor to master, NOT carry feat/other commits
+    assert.equal(runCli(workDir, ["new", "--name", "other", "--branch", "--no-ui"]).status, 0);
+    fs.writeFileSync(path.join(workDir, "unrelated-wip.txt"), "do not leak\n", "utf8");
+    execFileSync("git", ["add", "unrelated-wip.txt"], { cwd: workDir });
+    execFileSync("git", ["commit", "-m", "wip: unrelated feature"], { cwd: workDir });
+
+    // Also verifies --revise=REQ-001 syntax via "new"
+    const revEqRes = runCli(workDir, ["new", "--revise=REQ-001"]);
+    assert.equal(revEqRes.status, 0, revEqRes.stderr);
+    assert.equal(
+      execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: workDir, encoding: "utf8" }).trim(),
+      "feat/REQ-001-login"
+    );
+    assert.equal(
+      fs.existsSync(path.join(workDir, "unrelated-wip.txt")),
+      false,
+      "revise branch must be created from master, not leak commits from feat/other"
+    );
+
+    // 4. revise aborts cleanly on checkout failure without modifying wrong branch files
+    execFileSync("git", ["checkout", "master"], { cwd: workDir });
+    const req1Srs = path.join(workDir, "project", "REQ-001-login", "srs.md");
+    fs.writeFileSync(req1Srs, fs.readFileSync(req1Srs, "utf8").replace("- 狀態：待確認", "- 狀態：已審核"), "utf8");
+    execFileSync("git", ["add", "-A"], { cwd: workDir });
+    execFileSync("git", ["commit", "-m", "docs(REQ-001): approved on master"], { cwd: workDir });
+    execFileSync("git", ["push", "origin", "master"], { cwd: workDir });
+
+    // Make conflicting dirty edit on master vs feat/REQ-001-login so checkout fails
+    fs.appendFileSync(req1Srs, "\n<!-- dirty conflict -->\n", "utf8");
+    const failedRev = runCli(workDir, ["revise", "--id", "REQ-001"]);
+    assert.notEqual(failedRev.status, 0);
+    assert.equal(
+      execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: workDir, encoding: "utf8" }).trim(),
+      "master"
+    );
+    assert.match(fs.readFileSync(req1Srs, "utf8"), /- 狀態：已審核/, "must not mutate master srs.md when checkout fails");
+    execFileSync("git", ["checkout", "--", "project/REQ-001-login/srs.md"], { cwd: workDir });
+    execFileSync("git", ["branch", "-D", "feat/REQ-001-login"], { cwd: workDir });
+
+    // 5. Offline / broken remote distinguishes network/auth failure from protected-branch PR fallback
+    execFileSync("git", ["remote", "set-url", "origin", path.join(workDir, "nonexistent-remote-repo")], { cwd: workDir });
+    assert.equal(runCli(workDir, ["new", "--name", "offline-spec", "--branch", "--no-ui"]).status, 0);
+    const finOffline = runCli(workDir, ["finalize", "--name", "offline-spec"]);
+    assert.equal(finOffline.status, 0, finOffline.stderr);
+    assert.match(finOffline.stderr, /\[Git 網路\/權限退回\]/);
+    assert.doesNotMatch(finOffline.stderr, /請改以 PR 方式合併/);
+    assert.equal(
+      execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: workDir, encoding: "utf8" }).trim(),
+      "feat/offline-spec"
+    );
+  } finally {
+    fs.rmSync(bareRemote, { recursive: true, force: true });
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});

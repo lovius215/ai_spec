@@ -450,7 +450,7 @@ function extractSpecVersion(content) {
 }
 
 function extractMergeStrategy(content) {
-  if (!content) return "pr";
+  if (!content) return "auto-merge";
   const match = content.match(
     /^[-*]\s*\*{0,2}(?:合併策略|合并策略|マージ戦略|병합 전략|Merge Strategy)\*{0,2}[：:]\*{0,2}\s*(.+)$/im
   );
