@@ -137,7 +137,7 @@ const STAGE_CONFIG = {
     recommendedTemplates: ["srs", "openapi", "db-schema", "handoff", "history", "uml-sequence", "uml-wireframe"],
     steps: [
       "先確認已同步主分支最新規格（如有 remote 先執行 git fetch），避免多人平行開發漏檢衝突。",
-      "優先檢視下方「跨需求輕量影響索引 (impactIndex)」過濾出 API Paths、DB Tables 重疊或領域相關的 REQ-* 目錄，再讀取這些相關需求與 project/index.md、project/system-spec.md 進行語意衝突分析（避免無差別全量讀取）。",
+      "優先檢視 project/refs.md（Table / API ↔ 功能雙向對照表）與下方「跨需求輕量影響索引 (impactIndex)」過濾出 API Paths、DB Tables 重疊或領域相關的 REQ-* 目錄，再讀取這些相關需求與 project/index.md、project/system-spec.md 進行語意衝突分析（避免無差別全量讀取；歷史棄用原因與日期可查閱 project/_deprecated/refs.md）。",
       "若發現衝突：列出衝突需求編號與檔案、原因、影響範圍及最多 3 個待釐清問題，立即停止產出設計文件且不修改既有需求。",
       "若無衝突：以鎖定語言產出 SRS、uml/*.puml（每檔單一 @start...@end；涉及 UI 必產出 PlantUML Salt uml/wireframe.puml；純後端在 handoff.md 標註「無 UI 介面需求」）、OpenAPI YAML、DB Schema、Handoff 草稿、system-spec 更新建議與未修改其他需求聲明；此階段不可直接寫入 project/system-spec.md。",
       "若為棄用既有已定號需求：未定號草稿（project/<slug>/）不得進入 _deprecated/，應直接刪除草稿/分支；僅已定號 REQ-xxx 可透過 sa-spec deprecate --id REQ-xxx 移至 project/_deprecated/（ID 永久保留不重用），並於 handoff.md 自動/人工補齊「棄用與程式移除／遷移指引」（嚴禁 AI 自主執行 DROP TABLE / DROP COLUMN / TRUNCATE / DELETE，凡涉及資料表或欄位移除與資料刪除皆須交由人工介入審核與執行）。",

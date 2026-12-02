@@ -2971,6 +2971,19 @@ test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, 
     const depIndex = fs.readFileSync(path.join(tmpDir, "project", "_deprecated", "index.md"), "utf8");
     assert.match(depIndex, /\| REQ-001 \|/);
 
+    const activeRefs = fs.readFileSync(path.join(tmpDir, "project", "refs.md"), "utf8");
+    assert.doesNotMatch(activeRefs, /\| REQ-001 \|/);
+    assert.match(activeRefs, /\| REQ-002 \|/);
+    assert.match(activeRefs, /`users`/);
+
+    const depRefs = fs.readFileSync(path.join(tmpDir, "project", "_deprecated", "refs.md"), "utf8");
+    assert.match(depRefs, /\| REQ-001 \|/);
+    assert.match(depRefs, /改用 OAuth2 SSO/);
+    assert.match(depRefs, /REQ-003/);
+    assert.match(depRefs, /`users`/);
+    assert.match(depRefs, /`GET \/api\/v1\/auth\/login`/);
+    assert.match(depRefs, /\d{4}-\d{2}-\d{2}/);
+
     // Strict check must pass after deprecation
     const checkAfterDep = JSON.parse(runCli(tmpDir, ["check", "--strict", "--json"]).stdout);
     assert.equal(checkAfterDep.ok, true);
@@ -3006,6 +3019,12 @@ test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, 
     const depIndexAfterRestore = fs.readFileSync(path.join(tmpDir, "project", "_deprecated", "index.md"), "utf8");
     assert.doesNotMatch(depIndexAfterRestore, /\| REQ-001 \|/);
     assert.match(depIndexAfterRestore, /\| REQ-002 \|/);
+
+    const activeRefsAfterRestore = fs.readFileSync(path.join(tmpDir, "project", "refs.md"), "utf8");
+    assert.match(activeRefsAfterRestore, /\| REQ-001 \|/);
+    const depRefsAfterRestore = fs.readFileSync(path.join(tmpDir, "project", "_deprecated", "refs.md"), "utf8");
+    assert.doesNotMatch(depRefsAfterRestore, /\| REQ-001 \|/);
+    assert.match(depRefsAfterRestore, /\| REQ-002 \|/);
 
     // 7. Chat command aliases scd (spec:deprecate) & scr (spec:restore) + context.deprecated visibility
     const instDep = JSON.parse(runCli(tmpDir, ["instructions", "scd", "--json"]).stdout);
