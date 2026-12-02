@@ -933,7 +933,7 @@ function extractDbTableSchemas(dbText) {
       continue;
     }
 
-    if (/^#{1,2}\s+/.test(trimmed)) {
+    if (/^#{1,3}\s+/.test(trimmed)) {
       currentTable = null;
       continue;
     }
@@ -956,15 +956,32 @@ function extractDbTableSchemas(dbText) {
         let descIdx = findIdx(/說明|说明|説明|설명|description|備註|备注|note/);
 
         if (typeIdx === -1 && headers.length >= 2) typeIdx = 1;
-        if (headers.length === 3 && descIdx === -1 && consIdx === -1 && nullIdx === -1) {
+        const used = new Set([nameIdx, typeIdx, nullIdx, consIdx, descIdx].filter((idx) => idx >= 0));
+        if (headers.length === 3 && descIdx === -1 && consIdx === -1 && nullIdx === -1 && !used.has(2)) {
           descIdx = 2;
+          used.add(2);
         } else if (headers.length === 4) {
-          if (consIdx === -1) consIdx = 2;
-          if (descIdx === -1) descIdx = 3;
+          if (consIdx === -1 && !used.has(2)) {
+            consIdx = 2;
+            used.add(2);
+          }
+          if (descIdx === -1 && !used.has(3)) {
+            descIdx = 3;
+            used.add(3);
+          }
         } else if (headers.length >= 5) {
-          if (nullIdx === -1) nullIdx = 2;
-          if (consIdx === -1) consIdx = 3;
-          if (descIdx === -1) descIdx = 4;
+          if (nullIdx === -1 && !used.has(2)) {
+            nullIdx = 2;
+            used.add(2);
+          }
+          if (consIdx === -1 && !used.has(3)) {
+            consIdx = 3;
+            used.add(3);
+          }
+          if (descIdx === -1 && !used.has(4)) {
+            descIdx = 4;
+            used.add(4);
+          }
         }
 
         i += 2;

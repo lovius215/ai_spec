@@ -1360,11 +1360,27 @@ function buildRefsMarkdown(langCode, riskMap = { requirements: [] }) {
     });
 
   // 2. API -> Requirements
+  const normalizeRefApiEndpoint = (raw) => {
+    const s = String(raw || "").trim().replace(/\s+/g, " ");
+    if (!s) return "";
+    const parts = s.split(" ");
+    const hasMethod = parts.length >= 2 && /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i.test(parts[0]);
+    const method = hasMethod ? parts[0].toUpperCase() : "";
+    const rawPath = hasMethod ? parts.slice(1).join(" ") : s;
+    const normPath =
+      rawPath
+        .replace(/\{[^}/]+\}/g, "{*}")
+        .replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, "{*}")
+        .replace(/\/+$/, "") || "/";
+    return method ? `${method} ${normPath}` : normPath;
+  };
   const apiToReqs = new Map();
   for (const r of reqs) {
     for (const api of r.apis || []) {
-      if (!apiToReqs.has(api)) apiToReqs.set(api, new Set());
-      apiToReqs.get(api).add(r.isDraft ? `${r.dir} (draft)` : r.id);
+      const canonicalApi = normalizeRefApiEndpoint(api);
+      if (!canonicalApi) continue;
+      if (!apiToReqs.has(canonicalApi)) apiToReqs.set(canonicalApi, new Set());
+      apiToReqs.get(canonicalApi).add(r.isDraft ? `${r.dir} (draft)` : r.id);
     }
   }
   const apiRows = Array.from(apiToReqs.keys())

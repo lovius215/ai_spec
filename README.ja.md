@@ -41,6 +41,10 @@ OpenSpec、Claude Code、OpenAI Codex、Gemini CLI などの AI 開発ツール�
 
 ```text
 project/
+  index.md            # 現行要件一覧インデックス
+  refs.md             # Table / API <-> 機能 双方向関連マップ（自動メンテナンス）
+  master-schema.md    # 現行システム DB スキーマ最新カラムスナップショット（As-Is Snapshot）
+  _deprecated/        # 廃止要件バックアップ（独立した index.md と日付・理由付き refs.md を含む）
   REQ-001-login/
     srs.md           # ソフトウェア要件仕様書 (SRS)
     uml/
@@ -50,6 +54,8 @@ project/
     handoff.md       # AI 開発ツール向け引き継ぎ要約 (OpenSpec / Claude Code エントリポイント)
     history.md       # 変更履歴および意思決定ログ
 ```
+
+> **プロジェクト固有ルールの拡張（任意）**：チーム独自の命名規約、セキュリティ基準、エラーコード規約を追加したい場合は、`.sa-spec/rules/*.md` にルールファイル（または組み込みルールと同名の拡張ファイル）を配置してください。`sa-spec rules` と `sa-spec instructions` が自動読み込みし、`sa-spec upgrade` でも削除されません。
 
 ---
 

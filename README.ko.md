@@ -41,6 +41,10 @@ OpenSpec, Claude Code, OpenAI Codex, Gemini CLI 등 코드 생성 AI 도구가 �
 
 ```text
 project/
+  index.md            # 활성 요구사항 목록 인덱스
+  refs.md             # Table / API <-> 기능 양방향 참조 매핑표(자동 유지)
+  master-schema.md    # 현행 시스템 DB 스키마 최신 컬럼 스냅샷(As-Is Snapshot)
+  _deprecated/        # 폐기된 요구사항 백업(별도 index.md 및 일자·사유 포함 refs.md 제공)
   REQ-001-login/
     srs.md           # 소프트웨어 요구사항 명세서 (SRS)
     uml/
@@ -50,6 +54,8 @@ project/
     handoff.md       # AI 개발 도구 인수인계 요약 (OpenSpec / Claude Code 진입점)
     history.md       # 버전 이력 및 설계 결정 감사 로그
 ```
+
+> **프로젝트 맞춤 규칙 확장(선택)**: 팀 고유의 네이밍, 보안 또는 오류 코드 규칙이 필요한 경우 `.sa-spec/rules/*.md`에 규칙 파일(또는 내장 규칙과 동일 이름의 확장 파일)을 추가하세요. `sa-spec rules`와 `sa-spec instructions`가 자동으로 불러오며 `sa-spec upgrade` 실행 시에도 유지됩니다.
 
 ---
 

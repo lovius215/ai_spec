@@ -1197,7 +1197,7 @@ function finalizeReq(args) {
       );
       console.log("建議切換至 feature 分支後再提交（或加上 --auto-merge 明確允許直接提交主分支）：");
       console.log(`  git checkout -b feat/${cleanSlug || nextId.toLowerCase()}`);
-      console.log(`  git add -A -- ${finalRel} project/index.md project/system-spec.md`);
+      console.log(`  git add -A -- ${finalRel} project/index.md project/system-spec.md project/refs.md project/master-schema.md`);
       console.log(`  git commit -m "docs(${nextId}): ${commitSubjectName} - 規格確認歸檔"`);
     } else {
       if (!isExistingOnMain && remote && remoteBranchHasReqId(cwd, remote, mainBranch, nextId)) {
@@ -1236,7 +1236,7 @@ function finalizeReq(args) {
     }
   } else {
     console.log("建議接下來執行：");
-    console.log(`  git add -A -- ${finalRel} project/index.md project/system-spec.md`);
+    console.log(`  git add -A -- ${finalRel} project/index.md project/system-spec.md project/refs.md project/master-schema.md`);
     console.log(`  git commit -m "docs(${nextId}): ${commitSubjectName} - 規格確認歸檔"`);
   }
 }
@@ -1829,6 +1829,15 @@ function upgradeProject(args = []) {
               target: indexRelPath,
               message: "偵測到舊版 5 欄索引格式，將升級為 6 欄格式"
             });
+          }
+          for (const genRelPath of [path.join("project", "refs.md"), path.join("project", "master-schema.md")]) {
+            if (!isExistingFile(path.join(cwd, genRelPath))) {
+              results.push({
+                action: "create",
+                target: genRelPath,
+                message: "將依現行需求自動產生關聯與 Schema 彙整檔"
+              });
+            }
           }
         } else {
           const { changed, count } = reindexProject({ quiet: true });

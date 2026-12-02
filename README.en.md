@@ -41,6 +41,10 @@ Each finalized requirement produces a standardized, self-contained directory:
 
 ```text
 project/
+  index.md           # Active requirements index
+  refs.md            # Table / API <-> requirement bidirectional reference map (auto-maintained)
+  master-schema.md   # As-Is DB schema column snapshot across active requirements
+  _deprecated/       # Retired requirements backup (with standalone index.md and dated/reasoned refs.md)
   REQ-001-login/
     srs.md           # Software Requirements Specification
     uml/
@@ -50,6 +54,8 @@ project/
     handoff.md       # AI developer handoff brief (OpenSpec / Claude Code entry point)
     history.md       # Version history and decision audit trail
 ```
+
+> **Project-Level Custom Rules (Optional)**: Add team-specific naming, security, or audit rules under `.sa-spec/rules/*.md` (or files matching built-in rule names to extend them). `sa-spec rules` and `sa-spec instructions` load them automatically, and `sa-spec upgrade` never removes them.
 
 ---
 

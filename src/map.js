@@ -54,7 +54,7 @@ const SENSITIVE_TERM_FRAGMENT =
   "(?:jwt|oauth\\s*2\\.0|oauth2?|rbac|acl|password_hash|session|token|auth(?:entication|orization)?|登入|登录|認證|认证|認証|인증|權限|权限|権限|권한|密碼|密码|payment|billing|checkout|invoice|refund|stripe|linepay|ledger|wallet|金流|付款|結帳|结账|帳務|账务|扣款|退款|發票|发票|決済|결제|pii|gdpr|ssn|credit_card|encrypt(?:ion|ed)?|masking|privacy|個資|个资|個人資料|个人资料|身分證|身份证|信用卡|加密|個人情報|개인정보|drop\\s+table|drop\\s+column|truncate|alter\\s+table|cascade|soft\\s*delete|hard\\s*delete|breaking\\s+change|migration|刪除資料|删除数据|資料遷移|数据迁移|delete|遷移|迁移|不可逆)";
 
 const NEGATED_SENSITIVE_SPAN_RE = new RegExp(
-  `(?:嚴禁|严禁|禁止|不得|不可|不要|不涉及|無需|无需|不需要|不需|不須|不须|不提供|不處理|不处理|不包含|不含|不儲存|不存储|不蒐集|不收集|沒有|没有|非|無|无|免|never|must\\s+not|do\\s+not|does\\s+not|forbid(?:den)?|prohibit(?:ed)?|without|non-|not\\s+(?:involve|include|require|handle|store|collect|contain)|no)(?:\\s*(?:AI|自主|執行|执行|進行|进行|做|run|execute|任何|相關|any|[\\\`'"*]))*\\s*${SENSITIVE_TERM_FRAGMENT}(?:(?:\\s*(?:與|及|或|和|、|,|and|or|\\/)|\\s)*(?:任何|any|[\\\`'"*])*\\s*${SENSITIVE_TERM_FRAGMENT})*`,
+  `(?:嚴禁|严禁|禁止|不得|不可|不要|不涉及|無需|无需|不需要|不需|不須|不须|不提供|不處理|不处理|不包含|不含|不儲存|不存储|不蒐集|不收集|沒有|没有|非|無|无|免|\\b(?:never|must\\s+not|do\\s+not|does\\s+not|forbid(?:den)?|prohibit(?:ed)?|without|non-|not\\s+(?:involve|include|require|handle|store|collect|contain)|no\\b))(?:\\s*(?:AI|自主|執行|执行|進行|进行|做|run|execute|任何|相關|any|[\\\`'"*]))*\\s*${SENSITIVE_TERM_FRAGMENT}(?:(?:\\s*(?:與|及|或|和|、|,|and|or|\\/)|\\s)*(?:任何|any|[\\\`'"*])*\\s*${SENSITIVE_TERM_FRAGMENT})*`,
   "gi"
 );
 
@@ -66,6 +66,10 @@ function matchSensitiveDomains(texts) {
         .replace(/<!--\s*sa-spec:deprecation-handoff:start\s*-->[\s\S]*?<!--\s*sa-spec:deprecation-handoff:end\s*-->/g, "")
         .replace(
           /^##\s+(?:[\d.]+\s+)?(?:不要開發什麼|非目標|不包含|不涵蓋|不要开发什么|非目标|対象外|非スコープ|범위 외|Out\s+of\s+Scope|Non-?Goals?|What\s+Not\s+to\s+Build)(?=$|[\s：:（(])[^\n]*\n[\s\S]*?(?=^##\s|(?![\s\S]))/gim,
+          ""
+        )
+        .replace(
+          /^#{1,6}\s+(?:[\d.]+\s+)?Migration\s*(?:與資料保留規則|&\s*Retention\s*Rules|与数据保留规则|・データ保持ルール|및\s*데이터\s*보존\s*규칙)\s*$/gim,
           ""
         )
     )

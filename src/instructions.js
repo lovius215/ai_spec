@@ -586,7 +586,7 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
 
   if (!rawStage) {
     const stages = Object.values(STAGE_CONFIG);
-    const availableRules = listRuleEntries(templatesDir);
+    const availableRules = listMergedRuleEntries(cwd, templatesDir);
     const availableTemplates = listTemplateEntries(templatesDir);
     if (asJson) {
       console.log(
@@ -763,9 +763,13 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
     }
   }
 
-  if (projectRules.length > 0) {
+  const includedRuleNames = new Set(includedRules.map((r) => r.name.toLowerCase()));
+  const unmergedProjectRules = withRules
+    ? projectRules.filter((pr) => !includedRuleNames.has(pr.name.toLowerCase()))
+    : projectRules;
+  if (unmergedProjectRules.length > 0) {
     sections.push("", "## 專案級客製規則 (.sa-spec/rules/)");
-    for (const pr of projectRules) {
+    for (const pr of unmergedProjectRules) {
       sections.push("", `<!-- project-rule: ${pr.name} (${pr.path}) -->`, pr.content);
     }
   }

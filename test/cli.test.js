@@ -3408,6 +3408,73 @@ test("#41 Tier-1 upgrades: API path param normalization, sensitive-domain denois
     assert.doesNotMatch(masterAfterDep, /`phone`/);
     assert.doesNotMatch(masterAfterDep, /REQ-002/);
     assert.match(masterAfterDep, /`VARCHAR\(20\)`/);
+
+    // 6. Red-team regression checks (API ref normalization, word-boundary denoising, 4-col/H3 table parsing, rules overview & dry-run upgrade)
+    const { buildRefsMarkdown: buildRefsMd } = require("../src/i18n");
+    const { buildRiskMap } = require("../src/map");
+    const { extractDbTableSchemas } = require("../src/validator");
+
+    const normalizedRefsMd = buildRefsMd("zh-TW", {
+      requirements: [
+        { id: "REQ-001", dir: "REQ-001-orders", title: "Orders", apis: ["GET /api/v1/orders/{id}"] },
+        { id: "REQ-002", dir: "REQ-002-order-detail", title: "Order Detail", apis: ["GET /api/v1/orders/{orderId}"] }
+      ]
+    });
+    assert.match(normalizedRefsMd, /^\| `GET \/api\/v1\/orders\/\{\*\}` \| REQ-001, REQ-002 \|$/m);
+    assert.doesNotMatch(normalizedRefsMd, /^\| `GET \/api\/v1\/orders\/\{orderId\}` \|/m);
+
+    const parsedTables = extractDbTableSchemas(`
+### Table: wallets
+| 欄位 | 型別 | Nullable | 說明 |
+| --- | --- | --- | --- |
+| status | VARCHAR(20) | NOT NULL | 錢包狀態 |
+
+### 索引設計
+| 索引名稱 | 欄位 |
+| --- | --- |
+| idx_wallets_status | status |
+`);
+    assert.equal(parsedTables.length, 1);
+    assert.equal(parsedTables[0].columns.length, 1);
+    assert.equal(parsedTables[0].columns[0].name, "status");
+    assert.equal(parsedTables[0].columns[0].nullable, "NOT NULL");
+    assert.equal(parsedTables[0].columns[0].constraints, "-");
+
+    const probeRoot = path.join(tmpDir, "_redteam_probe");
+    fs.mkdirSync(path.join(probeRoot, "project", "REQ-001-wallet"), { recursive: true });
+    fs.mkdirSync(path.join(probeRoot, "project", "REQ-002-note"), { recursive: true });
+    fs.writeFileSync(path.join(probeRoot, "project", "REQ-001-wallet", "srs.md"), "# SRS\n\nSupports casino wallet top-up\n");
+    fs.writeFileSync(path.join(probeRoot, "project", "REQ-002-note", "srs.md"), "# SRS\n\n簡單列表顯示\n");
+    fs.writeFileSync(
+      path.join(probeRoot, "project", "REQ-002-note", "db-schema.md"),
+      "# DB Schema\n\n## 6. Migration 與資料保留規則\n\n無\n"
+    );
+    const probeMap = buildRiskMap(probeRoot);
+    const reqWallet = probeMap.requirements.find((r) => r.id === "REQ-001");
+    const reqNote = probeMap.requirements.find((r) => r.id === "REQ-002");
+    assert.ok(
+      reqWallet && reqWallet.riskReasons.some((r) => /敏感領域/.test(r)),
+      "casino wallet should not be negated by substring 'no'"
+    );
+    assert.ok(
+      reqNote && reqNote.riskScore === 0 && !reqNote.riskReasons.some((r) => /敏感領域/.test(r)),
+      "empty Migration boilerplate heading should not inflate risk"
+    );
+
+    const instOverview = JSON.parse(runCli(tmpDir, ["instructions", "--json"]).stdout);
+    assert.ok(instOverview.availableRules.some((r) => r.name === "company-security"));
+
+    const instAnalyzeWithRulesMd = runCli(tmpDir, ["instructions", "analyze", "--with-rules"]).stdout;
+    assert.match(instAnalyzeWithRulesMd, /專案級客製規則 \(\.sa-spec\/rules\/\)/);
+    assert.match(instAnalyzeWithRulesMd, /company-security/);
+    assert.doesNotMatch(instAnalyzeWithRulesMd, /<!-- project-rule: db-table/);
+
+    fs.rmSync(path.join(tmpDir, "project", "refs.md"), { force: true });
+    fs.rmSync(masterPath, { force: true });
+    const dryUpgrade = runCli(tmpDir, ["upgrade", "--dry-run"]);
+    assert.equal(dryUpgrade.status, 0, dryUpgrade.stderr + dryUpgrade.stdout);
+    assert.match(dryUpgrade.stdout, /CREATED project\/refs\.md/);
+    assert.match(dryUpgrade.stdout, /CREATED project\/master-schema\.md/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

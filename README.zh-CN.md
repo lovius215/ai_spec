@@ -41,6 +41,10 @@
 
 ```text
 project/
+  index.md            # 现行需求清单索引
+  refs.md             # Table / API <-> 功能双向关联对照表（自动维护）
+  master-schema.md    # 现行系统 DB Schema 最新字段快照（As-Is Snapshot）
+  _deprecated/        # 已弃用需求备份（含独立 index.md 与含日期／原因的 refs.md）
   REQ-001-login/
     srs.md           # 软件需求规格说明书 (SRS)
     uml/
@@ -50,6 +54,8 @@ project/
     handoff.md       # AI 开发者交接摘要 (面向 OpenSpec / Claude Code)
     history.md       # 版本历程与设计决策审计记录
 ```
+
+> **项目级定制规则扩展（可选）**：若团队需要补充内部命名、安全或错误码规范，可在 `.sa-spec/rules/*.md` 新增规则文件（或与内置规则同名的扩展文件），`sa-spec rules` 与 `sa-spec instructions` 会自动加载且不会被 `sa-spec upgrade` 移除。
 
 ---
 
