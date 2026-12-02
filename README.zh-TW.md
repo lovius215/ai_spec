@@ -405,6 +405,10 @@ analyze 有衝突 -> 釐清問題 -> analyze (sca)
 analyze 無衝突 -> 產出待確認版本 -> 風險門檻審查 (LOW/MEDIUM 且關聯 <3 自審 / HIGH 或 >=3 派 1 唯讀 Subagent) -> commit (scc)
 
 commit (scc) -> 先推分支 -> 定號歸檔 -> 自動合併回主分支並 push -> 自動刪除 feature 分支
+
+# 需求下線與恢復（僅限已定號 REQ-xxx；未定號草稿直接刪除不進入備份）
+deprecate (scd REQ-xxx) -> 檢查 1-hop 依賴 -> 移入 project/_deprecated/ (保留 ID) + 注入 AI 移除／人工 DB 門檻指引至 handoff.md
+restore (scr REQ-xxx) -> 從 _deprecated/ 移回 project/ (保留 ID、重設待確認) -> 建議重新 analyze (sca)
 ```
 
 `spec:analyze` 若發現衝突，只會列出衝突與待釐清問題，不會修改任何需求文件，也不會產出最終文件。釐清後應再次執行 `spec:analyze`，重新檢查並產出草稿。

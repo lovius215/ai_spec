@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1106" width="980" height="1106">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1246" width="980" height="1246">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
@@ -11,7 +11,7 @@
       text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK TC", sans-serif; }
     </style>
   </defs>
-  <rect x="0" y="0" width="980" height="1106" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <rect x="0" y="0" width="980" height="1246" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
   <text x="490" y="36" font-size="20" font-weight="800" fill="#0f172a" text-anchor="middle">sa-spec v0.2.14 — 完整端到端工作流程图</text>
   <text x="490" y="58" font-size="12.5" fill="#475569" text-anchor="middle">CLI 负责确定性结构校验与 Git 流程；AI Chat 负责语义分析、风险审查与文档起草</text>
 <rect x="150" y="78" width="680" height="74" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
@@ -92,4 +92,19 @@
 <text x="86" y="1036" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">5. 交付开发与导出（Handoff / Export）</text>
 <text x="86" y="1058" font-size="12" fill="#334155">交付 Coding Agent：优先阅读 handoff.md 作为开发入口与限制摘要</text>
 <text x="86" y="1077" font-size="12" fill="#334155">导出文档：spec:pdf (spd) 导出 PDF ｜ spec:map (spm) 查看关联风险图</text>
+<line x1="490" y1="1082" x2="490" y2="1100" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="315" y="1102" width="350" height="24" rx="12" fill="#fff1f2" stroke="#fda4af" stroke-width="1"/>
+<text x="490" y="1118" font-size="11.5" font-weight="600" fill="#881337" text-anchor="middle">6. 需求下线备份与恢复（Deprecate / Restore）</text>
+<path d="M 315 1114 L 257.5 1114 L 257.5 1136" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 665 1114 L 722.5 1114 L 722.5 1136" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="1138" width="435" height="90" rx="10" fill="#fff1f2" stroke="#f43f5e" stroke-width="1.5"/>
+<text x="56" y="1161" font-size="13.5" font-weight="700" fill="#881337" text-anchor="start">弃用备份：deprecate (scd REQ-xxx)</text>
+<text x="56" y="1181" font-size="11.5" fill="#334155">未定号草稿直接删除；已定号检查 1-hop 依赖后移入 _deprecated/</text>
+<text x="56" y="1199" font-size="11.5" fill="#334155">永久保留 REQ-xxx 编号 ＋ handoff.md 注入 AI 移除指引</text>
+<text x="56" y="1217" font-size="11.5" font-weight="600" fill="#9f1239">严禁 AI 执行 DROP TABLE / COLUMN / DELETE（须人工介入）</text>
+<rect x="505" y="1138" width="435" height="90" rx="10" fill="#f0fdfa" stroke="#14b8a6" stroke-width="1.5"/>
+<text x="521" y="1161" font-size="13.5" font-weight="700" fill="#134e4a" text-anchor="start">恢复启用：restore (scr REQ-xxx)</text>
+<text x="521" y="1181" font-size="11.5" fill="#334155">从 project/_deprecated/ 移回 project/（保留原 REQ-xxx 编号）</text>
+<text x="521" y="1199" font-size="11.5" fill="#334155">清除弃用区块、重置状态为「待确认」并重建双索引</text>
+<text x="521" y="1217" font-size="11.5" fill="#0f766e">恢复后建议运行 analyze (sca) 重检兼容性再归档</text>
 </svg>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1106" width="980" height="1106">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1246" width="980" height="1246">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
@@ -11,7 +11,7 @@
       text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK TC", sans-serif; }
     </style>
   </defs>
-  <rect x="0" y="0" width="980" height="1106" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <rect x="0" y="0" width="980" height="1246" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
   <text x="490" y="36" font-size="20" font-weight="800" fill="#0f172a" text-anchor="middle">sa-spec v0.2.14 — 엔드투엔드 워크플로우</text>
   <text x="490" y="58" font-size="12.5" fill="#475569" text-anchor="middle">CLI는 결정적 구조 검증과 Git 흐름을 보장하고, AI Chat은 의미 분석·리스크 검토·초안 작성을 담당</text>
 <rect x="150" y="78" width="680" height="74" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
@@ -92,4 +92,19 @@
 <text x="86" y="1036" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">5. 개발 인계 및 내보내기 (Handoff / Export)</text>
 <text x="86" y="1058" font-size="12" fill="#334155">Coding Agent는 handoff.md를 최우선으로 읽어 진입점 및 제약 파악</text>
 <text x="86" y="1077" font-size="12" fill="#334155">내보내기: spec:pdf (spd) PDF 생성 | spec:map (spm) 영향 그래프 확인</text>
+<line x1="490" y1="1082" x2="490" y2="1100" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="315" y="1102" width="350" height="24" rx="12" fill="#fff1f2" stroke="#fda4af" stroke-width="1"/>
+<text x="490" y="1118" font-size="11.5" font-weight="600" fill="#881337" text-anchor="middle">6. 요구사항 폐기 및 복구 라이프사이클 (Deprecate / Restore)</text>
+<path d="M 315 1114 L 257.5 1114 L 257.5 1136" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 665 1114 L 722.5 1114 L 722.5 1136" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="1138" width="435" height="90" rx="10" fill="#fff1f2" stroke="#f43f5e" stroke-width="1.5"/>
+<text x="56" y="1161" font-size="13.5" font-weight="700" fill="#881337" text-anchor="start">폐기 백업: deprecate (scd REQ-xxx)</text>
+<text x="56" y="1181" font-size="11.5" fill="#334155">미확정 초안은 직접 삭제; 확정 REQ-*는 1-hop 확인 후 _deprecated/ 이동</text>
+<text x="56" y="1199" font-size="11.5" fill="#334155">REQ-xxx 번호 영구 보존 + handoff.md에 AI 제거 가이드 주입</text>
+<text x="56" y="1217" font-size="11.5" font-weight="600" fill="#9f1239">AI의 DROP TABLE / COLUMN / DELETE 실행 엄금 (사람 개입 필수)</text>
+<rect x="505" y="1138" width="435" height="90" rx="10" fill="#f0fdfa" stroke="#14b8a6" stroke-width="1.5"/>
+<text x="521" y="1161" font-size="13.5" font-weight="700" fill="#134e4a" text-anchor="start">복구 활성화: restore (scr REQ-xxx)</text>
+<text x="521" y="1181" font-size="11.5" fill="#334155">project/_deprecated/에서 project/로 복구 (기존 REQ-xxx 번호 유지)</text>
+<text x="521" y="1199" font-size="11.5" fill="#334155">폐기 블록 제거, 확인 대기 상태로 재설정 및 양쪽 인덱스 재구축</text>
+<text x="521" y="1217" font-size="11.5" fill="#0f766e">복구 후 analyze (sca)로 최신 호환성 재점검 권장</text>
 </svg>
