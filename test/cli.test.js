@@ -2615,7 +2615,13 @@ test("#37 sa-spec map: 1-hop/2-hop blast radius, FK & REQ-ref edges, risk scorin
       const agentsMd = buildLocalizedAgentsMarkdown(lang, path.resolve(__dirname, "..", "templates"));
       assert.match(agentsMd, /spec:map/);
       assert.match(agentsMd, /spm/);
+      assert.match(agentsMd, /Subagent/i);
     }
+
+    const instAnalyzeSubagent = runCli(tmpDir, ["instructions", "analyze", "--json"]);
+    assert.equal(instAnalyzeSubagent.status, 0, instAnalyzeSubagent.stderr);
+    const analyzeParsed = JSON.parse(instAnalyzeSubagent.stdout);
+    assert.ok(analyzeParsed.steps.some((s) => /Subagent/i.test(s)));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

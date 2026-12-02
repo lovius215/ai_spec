@@ -925,6 +925,7 @@ const AGENTS_LOCALIZED = {
 - **任务说明与双重检查原则**：AI 做事前必须先向用户说明本次任务目标与范围，列出具体「任务清单（Task Checklist）」并按清单顺序逐项执行；任务完成前必须准备并逐项核对「流程检查清单（Process Checklist）」与「业务检查清单（Business Checklist）」。
 - **全项目语言单一纯粹**：所有需求文档（\`srs.md\`、\`uml/\`、\`openapi.yaml\`、\`db-schema.md\`、\`handoff.md\`、\`history.md\`）必须 **100% 使用简体中文**，业界公认英文技术术语（REST API、Webhook、JWT、OAuth 2.0、Payload、Idempotency、Redis 等）保留英文原文。
 - 未经用户确认，不得将文档标记为「已审核」或擅自虚构未确认的业务规则。
+- **风险门槛 Subagent 审查**：\`sca\`/\`spm\` 时，LOW 风险或独立需求由主对话直接自审（省 Token）；仅当 \`sa-spec map\` 判定 **HIGH 风险**或**关联需求 ≥ 3 个**且环境支持 Subagent 时，派 1 个只读 Subagent 仅针对相关 \`REQ-*\` 与当前草稿做反方挑错。
 - Git 提交信息格式：\`docs(REQ-001): 需求名称 - 简短需求说明\`。
 `,
   ja: `# プロジェクトでの役割
@@ -965,6 +966,7 @@ const AGENTS_LOCALIZED = {
 - **タスク説明と二重チェック原則**：AI は作業開始前に必ず今回のタスク目的と範囲を説明し、具体的なタスクチェックリスト（Task Checklist）を提示して順に実行します。完了前には「プロセスチェックリスト（Process Checklist）」と「業務チェックリスト（Business Checklist）」の双方を用意し確認してください。
 - **単一言語の徹底**：すべての要件ドキュメント（\`srs.md\`、\`uml/\`、\`openapi.yaml\`、\`db-schema.md\`、\`handoff.md\`、\`history.md\`）は **100% 日本語** で統一し、REST API、Webhook、JWT、OAuth 2.0、Payload、Idempotency、Redis 等の標準技術用語のみ英語表記を維持してください。
 - ユーザー確認前に「承認済み（已審核 / Approved）」とマークしたり、未確認の業務ルールを推測で補完したりすることは禁止です。
+- **リスク閾値 Subagent レビュー**：\`sca\`/\`spm\` 時、LOW リスクや独立要件はメイン会話で直接レビューし（Token 節約）、\`sa-spec map\` が **HIGH リスク**または**関連要件 3 件以上**と判定した場合のみ（環境対応時）、読み取り専用 Subagent を 1 体だけ関連 \`REQ-*\` とドラフトに絞って派遣してください。
 - Git コミットメッセージ形式：\`docs(REQ-001): 要件名 - 簡潔な説明\`。
 `,
   ko: `# 프로젝트 역할
@@ -1005,6 +1007,7 @@ const AGENTS_LOCALIZED = {
 - **작업 설명 및 이중 체크리스트 원칙**: AI는 작업 시작 전에 반드시 이번 작업의 목표와 범위를 설명하고, 구체적인 작업 체크리스트(Task Checklist)를 제시한 뒤 순서대로 수행해야 합니다. 완료 전에는 **프로세스 체크리스트(Process Checklist)**와 **비즈니스 체크리스트(Business Checklist)**를 각각 준비해 검증해야 합니다.
 - **단일 언어 일관성**: 모든 요구사항 문서(\`srs.md\`, \`uml/\`, \`openapi.yaml\`, \`db-schema.md\`, \`handoff.md\`, \`history.md\`)는 **100% 한국어**로 작성하며, REST API, Webhook, JWT, OAuth 2.0, Payload, Idempotency, Redis 등 표준 기술 용어만 영문 원어를 유지합니다.
 - 사용자 승인 없이 문서를 승인됨 상태로 표시하거나 미확인 비즈니스 규칙을 임의로 가정하지 마세요.
+- **리스크 임계값 Subagent 리뷰**: \`sca\`/\`spm\` 시 LOW 리스크 또는 독립 요구사항은 메인 대화에서 직접 점검하고(토큰 절약), \`sa-spec map\`이 **HIGH 리스크** 또는 **연관 요구사항 3개 이상**으로 판정한 경우에만(환경 지원 시) 읽기 전용 Subagent 1개를 관련 \`REQ-*\`와 초안으로 범위를 제한해 투입하세요.
 - Git 커밋 메시지 형식: \`docs(REQ-001): 요구사항 이름 - 간략한 설명\`.
 `
 };

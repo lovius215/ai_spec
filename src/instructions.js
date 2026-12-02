@@ -133,7 +133,8 @@ const STAGE_CONFIG = {
       "先確認已同步主分支最新規格（如有 remote 先執行 git fetch），避免多人平行開發漏檢衝突。",
       "優先檢視下方「跨需求輕量影響索引 (impactIndex)」過濾出 API Paths、DB Tables 重疊或領域相關的 REQ-* 目錄，再讀取這些相關需求與 project/index.md、project/system-spec.md 進行語意衝突分析（避免無差別全量讀取）。",
       "若發現衝突：列出衝突需求編號與檔案、原因、影響範圍及最多 3 個待釐清問題，立即停止產出設計文件且不修改既有需求。",
-      "若無衝突：以鎖定語言產出 SRS、uml/*.puml（每檔單一 @start...@end；涉及 UI 必產出 PlantUML Salt uml/wireframe.puml；純後端在 handoff.md 標註「無 UI 介面需求」）、OpenAPI YAML、DB Schema、Handoff 草稿、system-spec 更新建議與未修改其他需求聲明；此階段不可直接寫入 project/system-spec.md。"
+      "若無衝突：以鎖定語言產出 SRS、uml/*.puml（每檔單一 @start...@end；涉及 UI 必產出 PlantUML Salt uml/wireframe.puml；純後端在 handoff.md 標註「無 UI 介面需求」）、OpenAPI YAML、DB Schema、Handoff 草稿、system-spec 更新建議與未修改其他需求聲明；此階段不可直接寫入 project/system-spec.md。",
+      "風險門檻 Subagent 審查：若 riskMap 判定為 LOW 風險且無跨需求碰撞，由主對話依雙重 Checklists 自行檢查即可（0 額外 Token）；僅當 riskMap 判定為 HIGH 風險或關聯需求 >= 3 個且執行環境支援 Subagent 時，派 1 個唯讀審查 Subagent 只讀相關 REQ-* 與本次草稿做反方挑錯（查語意衝突、遺漏例外流程、權限漏洞與契約不一致）。"
     ],
     tasks: [
       "說明本次分析任務目標、檢視對象與預期交付文件",
@@ -222,7 +223,7 @@ const STAGE_CONFIG = {
     steps: [
       "執行 sa-spec map --json（若使用者指定特定需求、資料表或 API，加上 --focus <target>）取得最新 1-hop 直接影響、2-hop 連鎖爆炸半徑與紅/黃/綠風險評級。",
       "視需要產生視覺化輸出：執行 sa-spec map --puml（產生 project/mindmap.puml）或 sa-spec map --html（產生互動式 project/risk-map.html）。",
-      "檢視高/中風險原因（共用 API、共用資料表、外鍵相依、2-hop 波及），比對相關需求的 srs.md、openapi.yaml、db-schema.md 與 handoff.md，修正不一致或補齊遺漏依賴後，執行 sa-spec check --strict 驗證。"
+      "檢視高/中風險原因（共用 API、共用資料表、外鍵相依、2-hop 波及），比對相關需求的 srs.md、openapi.yaml、db-schema.md 與 handoff.md；若屬 HIGH 風險或關聯需求 >= 3 個且環境支援 Subagent，可派 1 個唯讀審查 Subagent 只讀相關節點做交叉挑錯，修正後執行 sa-spec check --strict 驗證。"
     ],
     tasks: [
       "說明本次關聯與風險檢查範圍（全專案或特定 --focus 目標）",

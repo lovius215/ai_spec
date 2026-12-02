@@ -64,6 +64,7 @@
 - 文件未經使用者確認，不得標示為 `已審核`。
 - `uml/` 內的 UML 圖不限單一 UML 圖型；`spec:analyze` 必須依需求選擇最能說明流程、互動、狀態、資料關係或介面佈局的圖表，例如活動圖、循序圖、使用案例圖、狀態圖、類別圖；**若需求涉及前端 UI 或使用者操作畫面，必須在 `uml/wireframe.puml` 產出線框圖（使用 PlantUML Salt 語法：`@startsalt ... @endsalt`）**；純後端需求則在 `handoff.md` 明確標記「無 UI 介面需求」。**嚴禁將多張圖混在同一個檔案中**，必須在需求資料夾下的 `uml/` 目錄拆分成獨立的 `.puml` 檔案（例如 `uml/sequence.puml`、`uml/activity.puml`、`uml/wireframe.puml`），且每個檔案只能包含一組 `@start...` 與 `@end...`，以避免 PlantUML 渲染或預覽失敗。
 - 一次最多問 3 個待確認問題，優先詢問會影響範圍、資料、權限、API、DB 或驗收的問題。
+- **風險門檻 Subagent 審查**：`sca` / `spm` 時，LOW 風險或獨立需求由主對話直接自審（不派 Subagent 省 Token）；僅當 `sa-spec map` 判定 **HIGH 風險**或**關聯需求 ≥ 3 個**且環境支援 Subagent 時，派 1 個唯讀審查 Subagent 只讀相關 `REQ-*` 與本次草稿做反方挑錯。
 
 # 衝突檢查重點
 

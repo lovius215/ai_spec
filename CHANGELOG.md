@@ -4,8 +4,9 @@
 - **關聯與風險心智圖 (`sa-spec map`) 與全 5 語系文件同步**：
   - **新增 `sa-spec map` 指令**：自動萃取 API、DB Tables、外鍵（`REFERENCES` / `FK ->`）、跨需求 `REQ-xxx` 引用、角色與外部整合，計算 **1-hop 直接影響、2-hop 連鎖爆炸半徑**與可解釋的紅／黃／綠（`HIGH` / `MEDIUM` / `LOW`）風險評級。
   - **多視角輸出**：支援終端機樹狀摘要、`--focus <REQ-001|table|api>`（含 `req:`/`table:`/`db:`/`api:` 前綴）、PlantUML `@startmindmap`（`--puml`）、離線單檔互動 SVG HTML（`--html`）與 `--json`。
-  - **自動化串接檢查**：於 `sa-spec new`、`sa-spec revise`、`sa-spec instructions analyze/propose` 自動執行關聯與風險檢查，並在 `sa-spec finalize` 時同步更新受追蹤的 `project/mindmap.puml`。
-  - **全語系 README 補齊**：同步補齊 `README.zh-CN.md`、`README.ja.md`、`README.ko.md` 的 `revise`、`map`、`--no-ui` 與預設 `auto-merge` 清分支說明。
+  - **自動化串接檢查與 `spm` 簡寫**：於 `sa-spec new`、`sa-spec revise`、`sa-spec instructions analyze/propose` 自動執行關聯與風險檢查，並在 `sa-spec finalize` 時同步更新受追蹤的 `project/mindmap.puml`；新增 AI Chat 指令 `spec:map`（`spm`）支援隨時重檢與修正，並將終端機操作收斂為 `init` / `upgrade` 兩指令。
+  - **風險門檻 Subagent 審查**：於 `sca` / `spm` 加入省 Token 門檻（`LOW` 風險直接自審；僅 `HIGH` 風險或關聯需求 ≥ 3 個時派 1 個唯讀審查 Subagent 針對相關 `REQ-*` 挑錯）。
+  - **全語系 README 補齊**：同步補齊 `README.zh-CN.md`、`README.ja.md`、`README.ko.md` 的 `revise`、`map`、`spm`、`--no-ui`、預設 `auto-merge` 清分支說明與全 5 語系流程圖。
 
 ### v0.2.13
 - **`scc` 預設自動合併清分支、既有 `REQ-xxx` 修訂分支與多語佔位詞閘門強化**：

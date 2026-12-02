@@ -130,7 +130,7 @@ In daily workflows, humans only run **`sa-spec init`** and **`sa-spec upgrade`**
 
 </details>
 
-> **CLI Guarantees vs. AI Guidelines**: The CLI deterministically enforces file structure, sequential ID uniqueness, index sync, OpenAPI/YAML/PlantUML syntax pre-checks, cross-file UI/status/API contract consistency, approved-spec placeholder blocking, and multi-REQ scope lock. Semantic requirement conflict analysis (filtering via `sa-spec impact` first) and pre-task/dual checklists are AI workflow guidelines.
+> **CLI Guarantees vs. AI Guidelines**: The CLI deterministically enforces file structure, sequential ID uniqueness, index sync, OpenAPI/YAML/PlantUML syntax pre-checks, cross-file UI/status/API contract consistency, approved-spec placeholder blocking, and multi-REQ scope lock. Semantic requirement conflict analysis (filtering via `sa-spec impact` & `riskMap` first), pre-task/dual checklists, and **risk-gated subagent review** (`LOW`-risk self-reviewed in main chat; 1 read-only reviewer subagent dispatched only when `HIGH` risk or `>= 3` related `REQ-*`) are AI workflow guidelines.
 
 ---
 
