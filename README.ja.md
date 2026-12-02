@@ -155,7 +155,14 @@ flowchart TD
 
     Conflict -- "なし" --> Draft["承認待ちドラフトを生成<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec 提案 + 二重チェックリスト"]
 
-    Draft --> Check["3. sa-spec check --strict<br/>必須ファイル・1ファイル1図・OpenAPI/YAML<br/>ドキュメント整合性・承認済みの未定遮断を検証"]
+    Draft --> RiskGate{"リスク閾値レビュー<br/>(sa-spec map 判定)"}
+    RiskGate -- "LOW リスク / 独立" --> SelfReview["メイン会話で自己レビュー<br/>(Subagent を使わず Token 節約)"]
+    RiskGate -- "HIGH リスク または 関連 ≥ 3" --> SubReview["読み取り専用 Subagent を 1 つ起動<br/>関連 REQ-* とドラフトのみ批判的検証"]
+
+    SelfReview --> Check
+    SubReview --> Check
+
+    Check["3. sa-spec check --strict<br/>必須ファイル・1ファイル1図・OpenAPI/YAML<br/>ドキュメント整合性・承認済みの未定遮断を検証<br/>(いつでも spm で影響再点検可)"]
 
     Check --> Commit["4. commit (scc)<br/>ユーザー承認後に 承認済み へ更新<br/>sa-spec finalize --name &lt;slug|REQ-xxx&gt; 実行"]
 

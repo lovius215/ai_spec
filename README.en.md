@@ -155,7 +155,14 @@ flowchart TD
 
     Conflict -- "No" --> Draft["Draft pending spec package<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec proposals + dual Checklists"]
 
-    Draft --> Check["3. sa-spec check --strict<br/>Verify deliverables, 1-diagram-per-file, OpenAPI/YAML<br/>Cross-file consistency &amp; no TBD when Approved"]
+    Draft --> RiskGate{"Risk-Gated Review<br/>(from sa-spec map)"}
+    RiskGate -- "LOW risk / standalone" --> SelfReview["Self-review in main chat<br/>(No subagent, saves tokens)"]
+    RiskGate -- "HIGH risk or >= 3 related" --> SubReview["1 Read-Only Reviewer Subagent<br/>Reads only related REQ-* &amp; draft"]
+
+    SelfReview --> Check
+    SubReview --> Check
+
+    Check["3. sa-spec check --strict<br/>Verify deliverables, 1-diagram-per-file, OpenAPI/YAML<br/>Cross-file consistency &amp; no TBD when Approved<br/>(Run spm anytime to re-check map)"]
 
     Check --> Commit["4. commit (scc)<br/>User approves &amp; marks Approved<br/>Run sa-spec finalize --name &lt;slug|REQ-xxx&gt;"]
 

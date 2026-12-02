@@ -155,7 +155,14 @@ flowchart TD
 
     Conflict -- "없음" --> Draft["승인 대기 초안 생성<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec 제안 + 이중 체크리스트"]
 
-    Draft --> Check["3. sa-spec check --strict<br/>필수 파일·단일 파일 단일 다이어그램·OpenAPI/YAML<br/>문서 간 정합성·승인 시 TBD 차단 검증"]
+    Draft --> RiskGate{"리스크 임계값 검토<br/>(sa-spec map 판정)"}
+    RiskGate -- "LOW 리스크 / 독립" --> SelfReview["메인 대화에서 자체 검토<br/>(Subagent 미사용으로 토큰 절약)"]
+    RiskGate -- "HIGH 리스크 또는 연관 ≥ 3" --> SubReview["읽기 전용 Subagent 1개 실행<br/>연관 REQ-* 와 초안만 교차 검증"]
+
+    SelfReview --> Check
+    SubReview --> Check
+
+    Check["3. sa-spec check --strict<br/>필수 파일·단일 파일 단일 다이어그램·OpenAPI/YAML<br/>문서 간 정합성·승인 시 TBD 차단 검증<br/>(언제든 spm 으로 영향 재점검 가능)"]
 
     Check --> Commit["4. commit (scc)<br/>사용자 승인 후 승인됨 으로 변경<br/>sa-spec finalize --name &lt;slug|REQ-xxx&gt; 실행"]
 

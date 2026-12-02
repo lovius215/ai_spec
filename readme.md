@@ -384,16 +384,19 @@ spec:commit  # 或簡寫 scc
 | `spec:analyze` | `sca` | 檢查是否與既有需求衝突；無衝突才產出 SRS、UML、OpenAPI、DB Schema 草稿。 |
 | `spec:commit` | `scc` | 使用者確認無衝突版本後，將版本歸檔到 `project/`，並建立本機 Git commit。 |
 | `spec:pdf` | `spd` | 將指定的 `.md` 檔或需求（如 `REQ-001`）匯出為高品質 PDF。 |
+| `spec:map` | `spm` | 重新檢查 1-hop / 2-hop 爆炸半徑與風險（平時於 `scp` / `sca` / `scc` 自動執行，可手動呼叫修正不一致）。 |
+
+完整端到端流程圖請見下方[完整工作流程與多人協作圖](#多人協作解決方案git-flow-與延遲綁定-id)。
 
 狀態機：
 
 ```text
-init (sci) -> propose (scp) -> analyze (sca)
+init (sci) -> propose (scp) -> analyze (sca, impact + riskMap 過濾)
 
-analyze 無衝突 -> 產出待確認版本 -> commit (scc)
 analyze 有衝突 -> 釐清問題 -> analyze (sca)
+analyze 無衝突 -> 產出待確認版本 -> 風險門檻審查 (LOW 自審 / HIGH 或 >=3 關聯派 1 唯讀 Subagent) -> commit (scc)
 
-commit (scc) -> 歸檔 -> 本機 Git commit
+commit (scc) -> 先推分支 -> 定號歸檔 -> 自動合併回主分支並 push -> 自動刪除 feature 分支
 ```
 
 `spec:analyze` 若發現衝突，只會列出衝突與待釐清問題，不會修改任何需求文件，也不會產出最終文件。釐清後應再次執行 `spec:analyze`，重新檢查並產出草稿。
@@ -443,7 +446,14 @@ flowchart TD
 
     Conflict -- "無衝突" --> Draft["產出待確認規格草稿<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec 更新建議 + 雙重 Checklists"]
 
-    Draft --> Check["3. sa-spec check --strict<br/>驗證檔案齊全、單檔單圖、OpenAPI/YAML<br/>跨檔契約一致、已審核無待補充"]
+    Draft --> RiskGate{"風險門檻審查<br/>(依 sa-spec map 判定)"}
+    RiskGate -- "LOW 風險 / 獨立需求" --> SelfReview["主對話直接自審<br/>(不派 Subagent 節省 Token)"]
+    RiskGate -- "HIGH 風險 或 關聯 ≥ 3" --> SubReview["派 1 唯讀審查 Subagent<br/>僅讀相關 REQ-* 與草稿做反方挑錯"]
+
+    SelfReview --> Check
+    SubReview --> Check
+
+    Check["3. sa-spec check --strict<br/>驗證檔案齊全、單檔單圖、OpenAPI/YAML<br/>跨檔契約一致、已審核無待補充<br/>(可隨時呼叫 spm 重檢風險)"]
 
     Check --> Commit["4. commit (scc)<br/>使用者確認並改狀態為 已審核<br/>執行 sa-spec finalize --name &lt;slug|REQ-xxx&gt;"]
 

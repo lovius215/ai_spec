@@ -155,7 +155,14 @@ flowchart TD
 
     Conflict -- "无冲突" --> Draft["产出待确认规格草稿<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec 更新建议 + 双重 Checklists"]
 
-    Draft --> Check["3. sa-spec check --strict<br/>校验文件齐全、单文件单图、OpenAPI/YAML<br/>跨文件契约一致、已审核无待补充"]
+    Draft --> RiskGate{"风险门槛审查<br/>(按 sa-spec map 判定)"}
+    RiskGate -- "LOW 风险 / 独立需求" --> SelfReview["主对话直接自审<br/>(不派 Subagent 节省 Token)"]
+    RiskGate -- "HIGH 风险 或 关联 ≥ 3" --> SubReview["派 1 只读审查 Subagent<br/>仅读相关 REQ-* 与草稿做反方挑错"]
+
+    SelfReview --> Check
+    SubReview --> Check
+
+    Check["3. sa-spec check --strict<br/>校验文件齐全、单文件单图、OpenAPI/YAML<br/>跨文件契约一致、已审核无待补充<br/>(可随时调用 spm 重检风险)"]
 
     Check --> Commit["4. commit (scc)<br/>用户确认并改状态为 已审核<br/>执行 sa-spec finalize --name &lt;slug|REQ-xxx&gt;"]
 
