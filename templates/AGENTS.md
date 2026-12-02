@@ -65,6 +65,7 @@
 - `uml/` 內的 UML 圖不限單一 UML 圖型；`spec:analyze` 必須依需求選擇最能說明流程、互動、狀態、資料關係或介面佈局的圖表，例如活動圖、循序圖、使用案例圖、狀態圖、類別圖；**若需求涉及前端 UI 或使用者操作畫面，必須在 `uml/wireframe.puml` 產出線框圖（使用 PlantUML Salt 語法：`@startsalt ... @endsalt`）**；純後端需求則在 `handoff.md` 明確標記「無 UI 介面需求」。**嚴禁將多張圖混在同一個檔案中**，必須在需求資料夾下的 `uml/` 目錄拆分成獨立的 `.puml` 檔案（例如 `uml/sequence.puml`、`uml/activity.puml`、`uml/wireframe.puml`），且每個檔案只能包含一組 `@start...` 與 `@end...`，以避免 PlantUML 渲染或預覽失敗。
 - 一次最多問 3 個待確認問題，優先詢問會影響範圍、資料、權限、API、DB 或驗收的問題。
 - **風險門檻 Subagent 審查**：`sca` / `spm` 時，LOW 或 MEDIUM 風險且關聯需求 < 3 個由主對話直接自審（不派 Subagent 省 Token）；僅當 `sa-spec map` 判定 **HIGH 風險**或**關聯需求 ≥ 3 個**且環境支援 Subagent 時，派 1 個唯讀審查 Subagent 只讀相關 `REQ-*` 與本次草稿做反方挑錯。
+- **需求棄用與下線備份規範**：未完成定號的新需求草稿（`project/<slug>/`）放棄時直接刪除草稿目錄與分支，**不得**移入 `project/_deprecated/`；僅已定號需求（`REQ-xxx`）經 1-hop 依賴確認與使用者同意後，透過 `sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy]` 備份至 `project/_deprecated/`（**永久保留 `REQ-xxx` 編號不重用**），並於 `handoff.md` 自動寫入「棄用與程式碼移除交接說明」指引 Coding Agent 安全下線或切換程式碼（恢復啟用時用 `sa-spec restore --id REQ-xxx`）。
 
 # 衝突檢查重點
 

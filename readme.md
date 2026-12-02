@@ -293,6 +293,8 @@ sa-spec check
 | `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | 建立需求資料夾與對應語言模板（中文/日文/韓文請搭配 `--slug <ascii-slug>`；`--no-ui` 建立純後端無 UI 規格；未帶 `--id` 時啟用草稿模式並可選 `--branch` 切換至 `feat/<slug>`）。 |
 | `sa-spec revise --id REQ-001 [--no-branch]` | 針對已歸檔需求從最新主分支新開修訂分支 `feat/REQ-001-<slug>`（自動推上 remote、將狀態重設為 `待確認` 並保留原 `REQ-001` 編號不跳號）。 |
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 將草稿定號歸檔（或保留既有 `REQ-xxx` 修訂編號），預設自動合併回 `master`/`main`、推送遠端並刪除已合併的 feature 分支（若遠端主分支受保護推送失敗則自動退回保留分支；需走 PR 請加 `--pr` 或設 `合併策略：pr`）。 |
+| `sa-spec deprecate --id REQ-001 [--reason "..."] [--superseded-by REQ-002] [--force] [--auto-merge \| --pr \| --no-merge]` | 棄用並備份已定號需求至 `project/_deprecated/`（永久保留 `REQ-001` 序號不重用；未定號草稿會被拒並提示直接刪除）、自動注入 AI 程式移除／遷移指引至 `handoff.md`，並在有 1-hop 關聯依賴時阻擋（可加 `--force` 放行）。 |
+| `sa-spec restore --id REQ-001 [--auto-merge \| --pr \| --no-merge]` | 將 `project/_deprecated/` 中的棄用需求恢復啟用回 `project/`（保留原編號、清除棄用區塊並重設狀態為 `待確認`）。 |
 | `sa-spec instructions [init\|propose\|analyze\|commit\|pdf\|map] [--with-rules] [--json]` | 輸出目前工作區狀態、對應階段步驟與套件內建完整系統分析規範（供 AI 動態讀取）。 |
 | `sa-spec rules [name\|all] [--list] [--json]` | 讀取或列出套件內建補充規則（`spec`、`uml-style`、`wireframe`、`db-table`、`estimation`、`system-spec`、`file-style`、`history`、`review`）。 |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 讀取或列出套件內建規格與圖表範本（依專案語言或 `--lang` 輸出對應語系的 `srs`、`db-schema`、`handoff`、`history`、`uml-sequence`、`uml-wireframe` 等）。 |

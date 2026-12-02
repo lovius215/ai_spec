@@ -116,6 +116,8 @@ sa-spec --version
 | `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | 要件テンプレートを作成します（非 ASCII 名には `--slug <ascii-slug>`、`--no-ui` でバックエンド専用を作成）。`--id` 省略時は `feat/<slug>` ドラフトで開始します。 |
 | `sa-spec revise --id REQ-001 [--no-branch]` | 確定済み要件の改訂ブランチ `feat/REQ-001-<slug>` を最新主ブランチから作成（remote へ自動 push、承認状態を保留へ戻し元の `REQ-001` 番号を維持）。 |
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 要件を正式採番（改訂時は元の `REQ-xxx` を維持）し、既定で主ブランチへ自動マージ・push・feature ブランチ削除を実行します（主ブランチ保護時は自動退避してブランチを保持；PR 運用時は `--pr` を指定）。 |
+| `sa-spec deprecate --id REQ-001 [--reason "..."] [--superseded-by REQ-002] [--force] [--auto-merge \| --pr \| --no-merge]` | 確定済み要件を `project/_deprecated/` へ非推奨退避します（`REQ-001` 番号は永久予約・未採番ドラフトは拒否）、`handoff.md` に AI コード削除・移行ガイドを自動注入し、1-hop 依存がある場合は `--force` なしではブロックします。 |
+| `sa-spec restore --id REQ-001 [--auto-merge \| --pr \| --no-merge]` | `project/_deprecated/` の非推奨要件を `project/` へ復元します（元の ID を維持し、非推奨ガイドを除去して承認状態を保留に戻します）。 |
 | `sa-spec instructions [stage] [--with-rules] [--json]` | 現在のワークスペース状態、言語指示ディレクティブ、各段階の組み込み規範を出力します（`init` / `propose` / `analyze` / `commit` / `pdf` / `map`）。 |
 | `sa-spec rules [name\|all] [--list] [--json]` | パッケージに組み込まれた補助ルールの一覧表示または内容参照を行います。 |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | プロジェクト言語または `--lang` に合わせてローカライズされたテンプレートを表示します。 |

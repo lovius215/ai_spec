@@ -2877,3 +2877,130 @@ test("#38 regression audit fixes: mindmap PlantUML colors, table FK & case-insen
     fs.rmSync(cloneB, { recursive: true, force: true });
   }
 });
+
+test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, inject AI code-removal handoff, reserve IDs, and restore cleanly", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-deprecate-"));
+  const runGit = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  const writeCompleteDraft = (draftDir, name, summary, apiPath, tableName) => {
+    fs.writeFileSync(
+      path.join(draftDir, "srs.md"),
+      `# 需求規格書 (SRS) - {{REQ_ID}} ${name}\n\n- 狀態：已審核\n\n## 摘要\n\n${summary}\n\n## 功能需求\n\n- 提供 ${apiPath} 與 ${tableName} 操作\n\n## 驗收條件\n\n- 成功回傳 200\n`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(draftDir, "openapi.yaml"),
+      `openapi: 3.0.3\ninfo:\n  title: ${name}\n  version: 1.0.0\npaths:\n  ${apiPath}:\n    get:\n      responses:\n        '200':\n          description: OK\n`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(draftDir, "db-schema.md"),
+      `# DB Schema - {{REQ_ID}} ${name}\n\n- 狀態：已審核\n\n## Table: \`${tableName}\`\n\n| 欄位 | 型別 |\n|---|---|\n| id | uuid |\n`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(draftDir, "handoff.md"),
+      `# 開發交接摘要 - {{REQ_ID}} ${name}\n\n- 狀態：已審核\n\n## UI 範圍\n\n無 UI 介面需求\n\n## API 契約\n\n- GET ${apiPath}\n\n## DB 變更\n\n- ${tableName}\n\n## 驗收條件\n\n- 成功回傳 200\n`,
+      "utf8"
+    );
+  };
+  try {
+    assert.equal(runCli(tmpDir, ["init", "--lang", "zh-TW"]).status, 0);
+    runGit(tmpDir, ["init"]);
+    runGit(tmpDir, ["config", "user.email", "test@example.com"]);
+    runGit(tmpDir, ["config", "user.name", "Tester"]);
+    runGit(tmpDir, ["add", "."]);
+    runGit(tmpDir, ["commit", "-m", "chore: init"]);
+
+    // 1. Create and finalize REQ-001 (auth)
+    assert.equal(runCli(tmpDir, ["new", "--name", "auth", "--slug", "auth", "--branch", "--no-ui"]).status, 0);
+    const authDraft = path.join(tmpDir, "project", "auth");
+
+    // Unfinished draft must be rejected by deprecate
+    const draftDep = runCli(tmpDir, ["deprecate", "--id", "auth"]);
+    assert.notEqual(draftDep.status, 0);
+    assert.match(draftDep.stderr + draftDep.stdout, /草稿需求.*尚未完成定號|draft/i);
+
+    writeCompleteDraft(authDraft, "auth", "登入驗證模組", "/api/v1/auth/login", "users");
+    const finAuth = runCli(tmpDir, ["finalize", "--name", "auth"]);
+    assert.equal(finAuth.status, 0, finAuth.stderr + finAuth.stdout);
+
+    // 2. Create and finalize REQ-002 (profile) sharing `users` table (creates 1-hop dependency on REQ-001)
+    assert.equal(runCli(tmpDir, ["new", "--name", "profile", "--slug", "profile", "--branch", "--no-ui"]).status, 0);
+    const profDraft = path.join(tmpDir, "project", "profile");
+    writeCompleteDraft(profDraft, "profile", "個人檔案", "/api/v1/profile", "users");
+    const finProf = runCli(tmpDir, ["finalize", "--name", "profile"]);
+    assert.equal(finProf.status, 0, finProf.stderr + finProf.stdout);
+
+    // 3. Deprecating REQ-001 without --force should block due to 1-hop dependent REQ-002
+    const blockedDep = runCli(tmpDir, ["deprecate", "--id", "REQ-001"]);
+    assert.notEqual(blockedDep.status, 0);
+    assert.match(blockedDep.stderr + blockedDep.stdout, /REQ-002/);
+    assert.match(blockedDep.stderr + blockedDep.stdout, /--force/);
+
+    // 4. Deprecating REQ-001 with --force succeeds, moves to project/_deprecated/, injects handoff, updates indexes
+    const depOk = runCli(tmpDir, ["deprecate", "--id", "REQ-001", "--reason", "改用 OAuth2 SSO", "--superseded-by", "REQ-003", "--force"]);
+    assert.equal(depOk.status, 0, depOk.stderr);
+    assert.equal(fs.existsSync(path.join(tmpDir, "project", "REQ-001-auth")), false);
+    const depDir = path.join(tmpDir, "project", "_deprecated", "REQ-001-auth");
+    assert.equal(fs.existsSync(depDir), true);
+
+    const depHandoff = fs.readFileSync(path.join(depDir, "handoff.md"), "utf8");
+    assert.match(depHandoff, /<!-- sa-spec:deprecation-handoff:start -->/);
+    assert.match(depHandoff, /改用 OAuth2 SSO/);
+    assert.match(depHandoff, /REQ-003/);
+    assert.match(depHandoff, /\/api\/v1\/auth\/login/);
+    assert.match(depHandoff, /users/);
+    assert.match(depHandoff, /DROP TABLE/i);
+    assert.match(depHandoff, /已棄用/);
+
+    const depSrs = fs.readFileSync(path.join(depDir, "srs.md"), "utf8");
+    assert.match(depSrs, /已棄用/);
+    const depHistory = fs.readFileSync(path.join(depDir, "history.md"), "utf8");
+    assert.match(depHistory, /棄用下線/);
+
+    const activeIndex = fs.readFileSync(path.join(tmpDir, "project", "index.md"), "utf8");
+    assert.doesNotMatch(activeIndex, /\| REQ-001 \|/);
+    assert.match(activeIndex, /\| REQ-002 \|/);
+
+    const depIndex = fs.readFileSync(path.join(tmpDir, "project", "_deprecated", "index.md"), "utf8");
+    assert.match(depIndex, /\| REQ-001 \|/);
+
+    // Strict check must pass after deprecation
+    const checkAfterDep = JSON.parse(runCli(tmpDir, ["check", "--strict", "--json"]).stdout);
+    assert.equal(checkAfterDep.ok, true);
+
+    // 5. Deprecating REQ-002 (current max ID) and finalizing a new draft must NOT reuse REQ-002
+    runCli(tmpDir, ["deprecate", "--id", "REQ-002", "--reason", "整併", "--force"]);
+    assert.equal(fs.existsSync(path.join(tmpDir, "project", "_deprecated", "REQ-002-profile")), true);
+
+    runCli(tmpDir, ["new", "--name", "billing", "--slug", "billing", "--branch", "--no-ui"]);
+    const billingDraft = path.join(tmpDir, "project", "billing");
+    writeCompleteDraft(billingDraft, "billing", "計費模組", "/api/v1/billing", "invoices");
+    const finBilling = runCli(tmpDir, ["finalize", "--name", "billing"]);
+    assert.equal(finBilling.status, 0, finBilling.stderr + finBilling.stdout);
+    assert.equal(fs.existsSync(path.join(tmpDir, "project", "REQ-003-billing")), true);
+    assert.equal(fs.existsSync(path.join(tmpDir, "project", "REQ-002-billing")), false);
+
+    // 6. Restore REQ-001 back to active project/, strip deprecation block, reset status to 待確認
+    runCli(tmpDir, ["restore", "--id", "REQ-001"]);
+    const restoredDir = path.join(tmpDir, "project", "REQ-001-auth");
+    assert.equal(fs.existsSync(restoredDir), true);
+    assert.equal(fs.existsSync(path.join(tmpDir, "project", "_deprecated", "REQ-001-auth")), false);
+
+    const restoredHandoff = fs.readFileSync(path.join(restoredDir, "handoff.md"), "utf8");
+    assert.doesNotMatch(restoredHandoff, /<!-- sa-spec:deprecation-handoff:start -->/);
+    assert.match(restoredHandoff, /待確認/);
+
+    const restoredHistory = fs.readFileSync(path.join(restoredDir, "history.md"), "utf8");
+    assert.match(restoredHistory, /恢復啟用/);
+
+    const activeIndexAfterRestore = fs.readFileSync(path.join(tmpDir, "project", "index.md"), "utf8");
+    assert.match(activeIndexAfterRestore, /\| REQ-001 \|/);
+
+    const depIndexAfterRestore = fs.readFileSync(path.join(tmpDir, "project", "_deprecated", "index.md"), "utf8");
+    assert.doesNotMatch(depIndexAfterRestore, /\| REQ-001 \|/);
+    assert.match(depIndexAfterRestore, /\| REQ-002 \|/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

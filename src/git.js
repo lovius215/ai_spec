@@ -94,7 +94,10 @@ function getCurrentBranch(cwd) {
 
 function scanTreeDirsForMaxReqId(cwd, ref, currentMax, excludeDirName = null) {
   let maxIdNum = currentMax;
-  const lsRes = spawnSync("git", ["ls-tree", "-d", "--name-only", ref, "project/"], { cwd, encoding: "utf8" });
+  const lsRes = spawnSync("git", ["ls-tree", "-d", "--name-only", ref, "project/", "project/_deprecated/"], {
+    cwd,
+    encoding: "utf8"
+  });
   if (lsRes.status === 0 && lsRes.stdout) {
     for (const line of lsRes.stdout.split("\n")) {
       const base = path.basename(line.trim());
@@ -112,14 +115,16 @@ function scanTreeDirsForMaxReqId(cwd, ref, currentMax, excludeDirName = null) {
 function getLatestMaxReqId(cwd, projectDir, mainBranch, remoteName = "origin", excludeDirName = null) {
   let maxIdNum = 0;
 
-  if (fs.existsSync(projectDir) && fs.statSync(projectDir).isDirectory()) {
-    for (const entry of fs.readdirSync(projectDir, { withFileTypes: true })) {
-      if (excludeDirName && entry.name === excludeDirName) continue;
-      if (entry.isDirectory()) {
-        const m = entry.name.match(/^REQ-(\d+)(?:-|$)/i);
-        if (m) {
-          const num = parseInt(m[1], 10);
-          if (num > maxIdNum) maxIdNum = num;
+  for (const scanDir of [projectDir, path.join(projectDir, "_deprecated")]) {
+    if (fs.existsSync(scanDir) && fs.statSync(scanDir).isDirectory()) {
+      for (const entry of fs.readdirSync(scanDir, { withFileTypes: true })) {
+        if (excludeDirName && entry.name === excludeDirName) continue;
+        if (entry.isDirectory()) {
+          const m = entry.name.match(/^REQ-(\d+)(?:-|$)/i);
+          if (m) {
+            const num = parseInt(m[1], 10);
+            if (num > maxIdNum) maxIdNum = num;
+          }
         }
       }
     }

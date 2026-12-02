@@ -116,6 +116,8 @@ sa-spec --version
 | `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | 요구사항 템플릿을 생성합니다(비 ASCII 이름은 `--slug <ascii-slug>`, `--no-ui`는 백엔드 전용). `--id` 생략 시 `feat/<slug>` 초안 브랜치로 시작합니다. |
 | `sa-spec revise --id REQ-001 [--no-branch]` | 확정된 요구사항 수정을 위해 최신 메인 브랜치에서 `feat/REQ-001-<slug>` 브랜치를 생성합니다(remote 자동 push, 상태를 확인 대기로 초기화하고 기존 `REQ-001` 번호 유지). |
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 번호를 확정하고(수정 시 기존 `REQ-xxx` 유지) 기본값으로 메인 브랜치 자동 병합·push 후 feature 브랜치를 삭제합니다(메인 브랜치 보호 시 자동 복구 후 브랜치 유지; PR 모드는 `--pr` 지정). |
+| `sa-spec deprecate --id REQ-001 [--reason "..."] [--superseded-by REQ-002] [--force] [--auto-merge \| --pr \| --no-merge]` | 확정된 요구사항을 `project/_deprecated/`로 폐기 백업합니다(`REQ-001` 번호는 영구 예약, 미확정 초안은 거부), `handoff.md`에 AI 코드 제거·마이그레이션 가이드를 자동 주입하며 1-hop 의존성이 있으면 `--force` 없이 차단합니다. |
+| `sa-spec restore --id REQ-001 [--auto-merge \| --pr \| --no-merge]` | `project/_deprecated/`의 폐기된 요구사항을 `project/`로 복원합니다(기존 ID 유지, 폐기 블록 제거 및 상태를 확인 대기로 재설정). |
 | `sa-spec instructions [stage] [--with-rules] [--json]` | 현재 워크스페이스 상태, 언어 지시문 및 단계별 내장 분석 규범을 출력합니다(`init` / `propose` / `analyze` / `commit` / `pdf` / `map`). |
 | `sa-spec rules [name\|all] [--list] [--json]` | 패키지에 내장된 보조 규칙 문서를 조회하거나 목록을 출력합니다. |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 프로젝트 언어 또는 `--lang`에 맞춰 현지화된 문서 및 PlantUML 템플릿을 조회합니다. |

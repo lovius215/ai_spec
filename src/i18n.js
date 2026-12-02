@@ -16,6 +16,10 @@ const LANG_COPY = {
     tbd: "待補充",
     pending: "待確認",
     draft: "草稿",
+    deprecated: "已棄用",
+    deprecateChangeType: "棄用下線",
+    restoreChangeType: "恢復啟用",
+    deprecatedIndexTitle: "已棄用需求備份索引",
     systemOverviewTitle: "系統概覽",
     statusLabel: "狀態",
     langLabel: "主要語言",
@@ -93,6 +97,10 @@ const LANG_COPY = {
     tbd: "TBD",
     pending: "Pending",
     draft: "Draft",
+    deprecated: "Deprecated",
+    deprecateChangeType: "Deprecate",
+    restoreChangeType: "Restore",
+    deprecatedIndexTitle: "Deprecated Requirements Index",
     systemOverviewTitle: "System Overview",
     statusLabel: "Status",
     langLabel: "Language",
@@ -170,6 +178,10 @@ const LANG_COPY = {
     tbd: "待补充",
     pending: "待确认",
     draft: "草稿",
+    deprecated: "已弃用",
+    deprecateChangeType: "弃用下线",
+    restoreChangeType: "恢复启用",
+    deprecatedIndexTitle: "已弃用需求备份索引",
     systemOverviewTitle: "系统概览",
     statusLabel: "状态",
     langLabel: "主要语言",
@@ -247,6 +259,10 @@ const LANG_COPY = {
     tbd: "未定",
     pending: "確認待ち",
     draft: "ドラフト",
+    deprecated: "廃止",
+    deprecateChangeType: "廃止",
+    restoreChangeType: "復元",
+    deprecatedIndexTitle: "廃止済み要件バックアップ索引",
     systemOverviewTitle: "システム概要",
     statusLabel: "ステータス",
     langLabel: "主要言語",
@@ -324,6 +340,10 @@ const LANG_COPY = {
     tbd: "미정",
     pending: "확인 대기",
     draft: "초안",
+    deprecated: "폐기됨",
+    deprecateChangeType: "폐기",
+    restoreChangeType: "복구",
+    deprecatedIndexTitle: "폐기된 요구사항 백업 인덱스",
     systemOverviewTitle: "시스템 개요",
     statusLabel: "상태",
     langLabel: "주요 언어",
@@ -549,9 +569,10 @@ function parseIndexRows(content) {
     });
 }
 
-function buildIndexMarkdown(langCode, rows = []) {
+function buildIndexMarkdown(langCode, rows = [], customTitle = null) {
   const t = getLangStrings(langCode);
-  const header = `# ${t.indexTitle}\n\n| ${t.indexHeaders.join(" | ")} |\n|---|---|---|---|---|---|\n`;
+  const title = customTitle || t.indexTitle;
+  const header = `# ${title}\n\n| ${t.indexHeaders.join(" | ")} |\n|---|---|---|---|---|---|\n`;
   if (rows.length === 0) {
     return `${header}\n`;
   }
@@ -562,6 +583,105 @@ function buildIndexMarkdown(langCode, rows = []) {
     )
     .join("\n");
   return `${header}${body}\n`;
+}
+
+const DEPRECATION_HANDOFF_START = "<!-- sa-spec:deprecation-handoff:start -->";
+const DEPRECATION_HANDOFF_END = "<!-- sa-spec:deprecation-handoff:end -->";
+
+function buildDeprecatedHandoffSection(langCode, info = {}) {
+  const key = normalizeLangKey(langCode);
+  const {
+    reqId = "",
+    reqDirName = "",
+    reason = "",
+    supersededBy = "",
+    apis = [],
+    tables = [],
+    hasUi = false,
+    date = formatLocalDate()
+  } = info;
+  const apiText = apis.length > 0 ? apis.join(", ") : "-";
+  const tableText = tables.length > 0 ? tables.join(", ") : "-";
+
+  const templates = {
+    "zh-tw": [
+      `## 棄用與程式碼移除交接說明`,
+      `- 棄用日期：${date}`,
+      `- 棄用原因：${reason || "需求下線／功能移除"}`,
+      ...(supersededBy ? [`- 替代需求：\`${supersededBy}\`（請優先閱讀替代需求的 \`handoff.md\` 再執行切換或移除）`] : []),
+      `- 原始規格備份位置：\`project/_deprecated/${reqDirName}/\``,
+      "",
+      "### AI 修改／移除程式碼指引",
+      `1. **API 清理範圍**：盤點並移除或停用本需求定義的端點（\`${apiText}\`），同步清理對應 Route、Controller、DTO 與測試。`,
+      `2. **DB 變更與資料保護**：本需求涉及資料表（\`${tableText}\`）。請先透過 \`sa-spec map\` 確認是否仍有其他現行需求共用該表或透過 FK 參照；**嚴禁對共用資料表執行 \`DROP TABLE\`**，獨佔資料表須依團隊資料保留政策建立 Migration 後再下線。`,
+      `3. **UI 與前端清理**：${hasUi ? "本需求含前端畫面（見 `uml/wireframe.puml`），請移除對應頁面路由、選單入口、前端元件與 API 呼叫。" : "本需求為無 UI 純後端規格，無需異動前端畫面元件。"}`,
+      `4. **相依性與驗收檢查**：搜尋專案內殘留的 \`${reqId}\` 相關引用、排程、Webhook 或權限設定並清理，執行現有測試確保未破壞其他現行功能。`
+    ],
+    en: [
+      `## Deprecation & Code Removal Handoff`,
+      `- Deprecated Date: ${date}`,
+      `- Reason: ${reason || "Feature retired / removed"}`,
+      ...(supersededBy ? [`- Superseded By: \`${supersededBy}\` (read the replacement requirement's \`handoff.md\` before migrating or removing code)`] : []),
+      `- Archived Spec Location: \`project/_deprecated/${reqDirName}/\``,
+      "",
+      "### AI Code Removal & Migration Instructions",
+      `1. **API Cleanup**: Locate and remove or disable the endpoints defined by this requirement (\`${apiText}\`), including routes, handlers, DTOs, and endpoint tests.`,
+      `2. **DB & Data Safety**: Tables referenced here (\`${tableText}\`). Verify via \`sa-spec map\` whether any active requirement shares these tables or references them via FK; **never \`DROP TABLE\` on shared tables**, and write an explicit retention/migration plan before retiring standalone tables.`,
+      `3. **UI Cleanup**: ${hasUi ? "This requirement included frontend UI (see `uml/wireframe.puml`); remove its routes, navigation links, UI components, and client API calls." : "Backend-only requirement (no frontend UI components to remove)."}`,
+      `4. **Dependency & Regression Check**: Search the codebase for leftover references to \`${reqId}\`, background jobs, webhooks, or permissions, clean them up, and run the test suite to verify active features remain intact.`
+    ],
+    "zh-cn": [
+      `## 弃用与代码移除交接说明`,
+      `- 弃用日期：${date}`,
+      `- 弃用原因：${reason || "需求下线／功能移除"}`,
+      ...(supersededBy ? [`- 替代需求：\`${supersededBy}\`（请优先阅读替代需求的 \`handoff.md\` 再执行切换或移除）`] : []),
+      `- 原始规格备份位置：\`project/_deprecated/${reqDirName}/\``,
+      "",
+      "### AI 修改／移除代码指引",
+      `1. **API 清理范围**：盘点并移除或停用本需求定义的端点（\`${apiText}\`），同步清理对应 Route、Controller、DTO 与测试。`,
+      `2. **DB 变更与数据保护**：本需求涉及数据表（\`${tableText}\`）。请先通过 \`sa-spec map\` 确认是否仍有其他现行需求共用该表或通过 FK 参照；**严禁对共用数据表执行 \`DROP TABLE\`**，独占数据表须按数据保留策略编写 Migration 后再下线。`,
+      `3. **UI 与前端清理**：${hasUi ? "本需求包含前端界面（见 `uml/wireframe.puml`），请移除对应页面路由、菜单入口、前端组件与 API 调用。" : "本需求为无 UI 纯后端规格，无需改动前端界面组件。"}`,
+      `4. **依赖与验收检查**：搜索项目内残留的 \`${reqId}\` 相关引用、定时任务、Webhook 或权限配置并清理，运行现有测试确保未破坏其他现行功能。`
+    ],
+    ja: [
+      `## 廃止・コード削除ハンドオフ指針`,
+      `- 廃止日: ${date}`,
+      `- 廃止理由: ${reason || "機能廃止／削除"}`,
+      ...(supersededBy ? [`- 代替要件: \`${supersededBy}\`（移行・削除前に代替要件の \`handoff.md\` を先に確認してください）`] : []),
+      `- バックアップ仕様パス: \`project/_deprecated/${reqDirName}/\``,
+      "",
+      "### AI コード修正・削除ガイド",
+      `1. **API 削除範囲**: 本要件で定義されたエンドポイント（\`${apiText}\`）のルート・ハンドラ・DTO・テストを削除または無効化してください。`,
+      `2. **DB 変更とデータ保護**: 対象テーブル（\`${tableText}\`）。\`sa-spec map\` で他の有効要件と共有または FK 参照されていないか確認し、**共有テーブルへの \`DROP TABLE\` は厳禁**とし、単独テーブルは保持方針に沿った Migration を作成してください。`,
+      `3. **UI 削除**: ${hasUi ? "フロントエンド UI を含む要件です（`uml/wireframe.puml` 参照）。対応する画面ルート・メニュー・コンポーネント・API 呼び出しを削除してください。" : "バックエンド専用要件のため、UI コンポーネントの削除は不要です。"}`,
+      `4. **依存関係と回帰テスト**: コードベース内の \`${reqId}\` 関連参照・バッチ・Webhook・権限定義を整理し、既存テストを実行して他機能への影響がないことを確認してください。`
+    ],
+    ko: [
+      `## 폐기 및 코드 제거 인수인계 지침`,
+      `- 폐기일: ${date}`,
+      `- 폐기 사유: ${reason || "기능 종료 / 제거"}`,
+      ...(supersededBy ? [`- 대체 요구사항: \`${supersededBy}\` (전환 또는 제거 전 대체 요구사항의 \`handoff.md\`를 먼저 확인하세요)`] : []),
+      `- 원본 사양 백업 위치: \`project/_deprecated/${reqDirName}/\``,
+      "",
+      "### AI 코드 수정 및 제거 가이드",
+      `1. **API 정리 범위**: 본 요구사항에서 정의한 엔드포인트(\`${apiText}\`)의 라우트, 핸들러, DTO 및 테스트를 제거하거나 비활성화하세요.`,
+      `2. **DB 변경 및 데이터 보호**: 관련 테이블(\`${tableText}\`). \`sa-spec map\`으로 다른 활성 요구사항과 공유되거나 FK로 참조되는지 먼저 확인하고, **공유 테이블에 대한 \`DROP TABLE\`을 금지**하며, 단독 테이블도 데이터 보존 정책에 따른 Migration을 작성한 뒤 정리하세요.`,
+      `3. **UI 정리**: ${hasUi ? "프론트엔드 UI가 포함된 요구사항입니다(`uml/wireframe.puml` 참조). 해당 라우트, 메뉴, 컴포넌트 및 API 호출을 제거하세요." : "백엔드 전용 요구사항이므로 제거할 UI 컴포넌트가 없습니다."}`,
+      `4. **의존성 및 회귀 검증**: 코드베이스 내 잔여 \`${reqId}\` 참조, 배치 작업, Webhook 또는 권한 설정을 정리하고 테스트를 실행해 활성 기능에 영향이 없는지 검증하세요.`
+    ]
+  };
+
+  const body = (templates[key] || templates["zh-tw"]).join("\n");
+  return `${DEPRECATION_HANDOFF_START}\n${body}\n${DEPRECATION_HANDOFF_END}`;
+}
+
+function stripDeprecatedHandoffSection(content) {
+  const escapedStart = DEPRECATION_HANDOFF_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedEnd = DEPRECATION_HANDOFF_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return String(content || "").replace(
+    new RegExp(`\\n*${escapedStart}[\\s\\S]*?${escapedEnd}\\n*`, "g"),
+    "\n"
+  );
 }
 
 function buildSystemSpecMarkdown(langConfig, version) {
@@ -931,6 +1051,7 @@ const AGENTS_LOCALIZED = {
 - **全项目语言单一纯粹**：所有需求文档（\`srs.md\`、\`uml/\`、\`openapi.yaml\`、\`db-schema.md\`、\`handoff.md\`、\`history.md\`）必须 **100% 使用简体中文**，业界公认英文技术术语（REST API、Webhook、JWT、OAuth 2.0、Payload、Idempotency、Redis 等）保留英文原文。
 - 未经用户确认，不得将文档标记为「已审核」或擅自虚构未确认的业务规则。
 - **风险门槛 Subagent 审查**：\`sca\`/\`spm\` 时，LOW 或 MEDIUM 风险且关联需求 < 3 个由主对话直接自审（省 Token）；仅当 \`sa-spec map\` 判定 **HIGH 风险**或**关联需求 ≥ 3 个**且环境支持 Subagent 时，派 1 个只读 Subagent 仅针对相关 \`REQ-*\` 与当前草稿做反方挑错。
+- **需求弃用与下线备份规范**：未完成定号的草稿（\`project/<slug>/\`）不得移入 \`project/_deprecated/\`（直接删除草稿与分支即可）；仅已定号需求（\`REQ-xxx\`）经 1-hop 依赖检查与用户确认后，可通过 \`sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy]\` 备份至 \`project/_deprecated/\`（**永久保留 \`REQ-xxx\` 编号不重用**），并在 \`handoff.md\` 写入代码移除／下线交接指引（恢复启用使用 \`sa-spec restore --id REQ-xxx\`）。
 - Git 提交信息格式：\`docs(REQ-001): 需求名称 - 简短需求说明\`。
 `,
   ja: `# プロジェクトでの役割
@@ -972,6 +1093,7 @@ const AGENTS_LOCALIZED = {
 - **単一言語の徹底**：すべての要件ドキュメント（\`srs.md\`、\`uml/\`、\`openapi.yaml\`、\`db-schema.md\`、\`handoff.md\`、\`history.md\`）は **100% 日本語** で統一し、REST API、Webhook、JWT、OAuth 2.0、Payload、Idempotency、Redis 等の標準技術用語のみ英語表記を維持してください。
 - ユーザー確認前に「承認済み（已審核 / Approved）」とマークしたり、未確認の業務ルールを推測で補完したりすることは禁止です。
 - **リスク閾値 Subagent レビュー**：\`sca\`/\`spm\` 時、LOW または MEDIUM リスクかつ関連要件 3 件未満はメイン会話で直接レビューし（Token 節約）、\`sa-spec map\` が **HIGH リスク**または**関連要件 3 件以上**と判定した場合のみ（環境対応時）、読み取り専用 Subagent を 1 体だけ関連 \`REQ-*\` とドラフトに絞って派遣してください。
+- **要件廃止とバックアップ規範**：未採番ドラフト（\`project/<slug>/\`）は \`project/_deprecated/\` へ移動してはなりません（ブランチごと削除）。採番済み \`REQ-xxx\` のみ 1-hop 依存確認とユーザー承認後に \`sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy]\` で \`project/_deprecated/\` へ退避し（**番号は永久予約**）、\`handoff.md\` にコード削除・移行手順を追記します（復元は \`sa-spec restore --id REQ-xxx\`）。
 - Git コミットメッセージ形式：\`docs(REQ-001): 要件名 - 簡潔な説明\`。
 `,
   ko: `# 프로젝트 역할
@@ -1013,6 +1135,7 @@ const AGENTS_LOCALIZED = {
 - **단일 언어 일관성**: 모든 요구사항 문서(\`srs.md\`, \`uml/\`, \`openapi.yaml\`, \`db-schema.md\`, \`handoff.md\`, \`history.md\`)는 **100% 한국어**로 작성하며, REST API, Webhook, JWT, OAuth 2.0, Payload, Idempotency, Redis 등 표준 기술 용어만 영문 원어를 유지합니다.
 - 사용자 승인 없이 문서를 승인됨 상태로 표시하거나 미확인 비즈니스 규칙을 임의로 가정하지 마세요.
 - **리스크 임계값 Subagent 리뷰**: \`sca\`/\`spm\` 시 LOW 또는 MEDIUM 리스크이며 연관 요구사항이 3개 미만인 경우 메인 대화에서 직접 점검하고(토큰 절약), \`sa-spec map\`이 **HIGH 리스크** 또는 **연관 요구사항 3개 이상**으로 판정한 경우에만(환경 지원 시) 읽기 전용 Subagent 1개를 관련 \`REQ-*\`와 초안으로 범위를 제한해 투입하세요.
+- **요구사항 폐기 및 백업 규범**: 미확정 초안(\`project/<slug>/\`)은 \`project/_deprecated/\`로 이동할 수 없으며(브랜치/초안 직접 삭제), 확정된 \`REQ-xxx\`만 1-hop 의존성 확인 및 사용자 승인 후 \`sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy]\`로 \`project/_deprecated/\`에 백업합니다(**번호 영구 보존**). 이때 \`handoff.md\`에 코드 제거·전환 가이드를 자동 기록합니다(복구는 \`sa-spec restore --id REQ-xxx\`).
 - Git 커밋 메시지 형식: \`docs(REQ-001): 요구사항 이름 - 간략한 설명\`.
 `
 };
@@ -1099,6 +1222,8 @@ module.exports = {
   splitIndexCells,
   parseIndexRows,
   buildIndexMarkdown,
+  buildDeprecatedHandoffSection,
+  stripDeprecatedHandoffSection,
   buildSystemSpecMarkdown,
   buildWorkspaceReadmeMarkdown,
   buildLocalizedReqFileContent,

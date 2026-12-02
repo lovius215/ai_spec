@@ -4,6 +4,9 @@ const { spawnSync } = require("child_process");
 const { extractSpecVersion, extractStatusFromContent, parseIndexRows } = require("./i18n");
 const { detectPdfEnvironment } = require("./pdf");
 
+const DEPRECATED_DIR_NAME = "_deprecated";
+const RESERVED_PROJECT_DIRS = new Set(["req", DEPRECATED_DIR_NAME]);
+
 const REQUIRED_DELIVERABLES = [
   "srs.md",
   "uml",
@@ -170,6 +173,33 @@ function checkIndexSync(cwd, options = {}) {
       console.log("  修復建議：請執行 sa-spec reindex 重建索引。");
     }
     return silent ? { ok: false, missingInIndex, orphanInIndex } : false;
+  }
+
+  const deprecatedDir = path.join(projectDir, DEPRECATED_DIR_NAME);
+  const deprecatedIndexPath = path.join(deprecatedDir, "index.md");
+  if (isExistingDir(deprecatedDir) && isExistingFile(deprecatedIndexPath)) {
+    const depDirIds = new Set(
+      fs
+        .readdirSync(deprecatedDir, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && isReqDirName(e.name))
+        .map((e) => normalizeReqIdKey(e.name))
+        .filter(Boolean)
+    );
+    const depRows = parseIndexRows(fs.readFileSync(deprecatedIndexPath, "utf8"));
+    const depIndexedIds = new Set(
+      depRows.map((r) => normalizeReqIdKey(r.id) || String(r.id || "").trim().toUpperCase()).filter(Boolean)
+    );
+    const depMissing = Array.from(depDirIds).filter((id) => !depIndexedIds.has(id)).sort();
+    const depOrphan = Array.from(depIndexedIds).filter((id) => !depDirIds.has(id)).sort();
+    if (depMissing.length > 0 || depOrphan.length > 0) {
+      if (!silent) {
+        console.log("索引同步檢查: WARNING (project/_deprecated/index.md 與實際已棄用 REQ-* 目錄不同步)");
+        if (depMissing.length > 0) console.log(`  - 已棄用目錄存在但索引漏列: ${depMissing.join(", ")}`);
+        if (depOrphan.length > 0) console.log(`  - 棄用索引有紀錄但找不到對應目錄: ${depOrphan.join(", ")}`);
+        console.log("  修復建議：請執行 sa-spec reindex 重建索引。");
+      }
+      return silent ? { ok: false, missingInIndex: depMissing, orphanInIndex: depOrphan } : false;
+    }
   }
 
   if (!silent) {
@@ -838,8 +868,8 @@ function checkMultiReqScopeLock(cwd, options = {}) {
         const cols = line.split("\t");
         const statusCode = cols[0] || "";
         if (statusCode.startsWith("R") && cols.length >= 3) {
-          const oldM = cols[1].match(/^project\/(REQ-\d+(?:-[^/]+)?)\//i);
-          const newM = cols[2].match(/^project\/(REQ-\d+(?:-[^/]+)?)\//i);
+          const oldM = cols[1].match(/^project\/(?:_deprecated\/)?(REQ-\d+(?:-[^/]+)?)\//i);
+          const newM = cols[2].match(/^project\/(?:_deprecated\/)?(REQ-\d+(?:-[^/]+)?)\//i);
           if (oldM && newM && oldM[1] !== newM[1]) {
             markDir(oldM[1], "del");
             markDir(newM[1], "add");
@@ -850,7 +880,7 @@ function checkMultiReqScopeLock(cwd, options = {}) {
             markDir(oldM[1], "del");
           }
         } else if (cols.length >= 2) {
-          const m = cols[1].match(/^project\/(REQ-\d+(?:-[^/]+)?)\//i);
+          const m = cols[1].match(/^project\/(?:_deprecated\/)?(REQ-\d+(?:-[^/]+)?)\//i);
           if (m) {
             if (statusCode === "D") markDir(m[1], "del");
             else if (statusCode === "A") markDir(m[1], "add");
@@ -895,7 +925,7 @@ function checkMultiReqScopeLock(cwd, options = {}) {
 }
 
 function isDraftSpecDir(dirAbs, dirName) {
-  if (!dirName || isReqDirName(dirName) || dirName === "req") return false;
+  if (!dirName || isReqDirName(dirName) || RESERVED_PROJECT_DIRS.has(String(dirName).toLowerCase())) return false;
   return ["srs.md", "handoff.md", "openapi.yaml", "db-schema.md", "history.md"].some((file) =>
     isExistingFile(path.join(dirAbs, file))
   );
@@ -1104,6 +1134,7 @@ function runCheck(cwd, isSourceRepoFlag, packageVersion, showStatusFn, args = []
 }
 
 module.exports = {
+  DEPRECATED_DIR_NAME,
   isExistingDir,
   isExistingFile,
   isReqDirName,

@@ -20,6 +20,8 @@ const {
   splitIndexCells,
   parseIndexRows,
   buildIndexMarkdown,
+  buildDeprecatedHandoffSection,
+  stripDeprecatedHandoffSection,
   buildSystemSpecMarkdown,
   buildWorkspaceReadmeMarkdown,
   buildLocalizedReqFileContent,
@@ -43,6 +45,7 @@ const {
   removePreCommitHook
 } = require("./git");
 const {
+  DEPRECATED_DIR_NAME,
   runDoctor,
   runCheck,
   validateSingleRequirementDir,
@@ -87,6 +90,12 @@ function main() {
         return;
       case "finalize":
         finalizeReq(args.slice(1));
+        return;
+      case "deprecate":
+        deprecateReq(args.slice(1));
+        return;
+      case "restore":
+        restoreReq(args.slice(1));
         return;
       case "reindex":
         reindexProject();
@@ -892,6 +901,9 @@ function finalizeReq(args) {
   const oldRel = sourceDir !== finalDir ? path.posix.join("project", oldDirName) : null;
   const stageFinalizePaths = () => {
     const pathsToAdd = [finalRel, "project/index.md"];
+    if (isExistingFile(path.join(cwd, "project", DEPRECATED_DIR_NAME, "index.md"))) {
+      pathsToAdd.push(`project/${DEPRECATED_DIR_NAME}/index.md`);
+    }
     if (isExistingFile(path.join(cwd, "project", "system-spec.md"))) {
       pathsToAdd.push("project/system-spec.md");
     }
@@ -984,7 +996,7 @@ function finalizeReq(args) {
                   .map((s) => s.trim())
                   .filter(Boolean)
               : [];
-          const derivedFiles = new Set(["project/index.md", "project/mindmap.puml"]);
+          const derivedFiles = new Set(["project/index.md", "project/_deprecated/index.md", "project/mindmap.puml"]);
           if (conflictedFiles.length > 0 && conflictedFiles.every((f) => derivedFiles.has(f))) {
             reindexProject();
             spawnSync("git", ["add", "project/index.md"], { cwd, encoding: "utf8" });
@@ -1129,29 +1141,11 @@ function finalizeReq(args) {
   }
 }
 
-function reindexProject(options = {}) {
-  const { quiet = false } = options;
-  const projectDir = path.join(cwd, "project");
-  const indexPath = path.join(projectDir, "index.md");
-  if (!isExistingDir(projectDir)) {
-    fail("project/ directory not found.");
-    return { count: 0, changed: false };
-  }
-
-  const langConfig = detectProjectLanguage(cwd);
-  const t = getLangStrings(langConfig.code);
-
-  const existingMap = new Map();
-  if (isExistingFile(indexPath)) {
-    for (const row of parseIndexRows(fs.readFileSync(indexPath, "utf8"))) {
-      existingMap.set(row.id, row);
-    }
-  }
-
-  const entries = fs.readdirSync(projectDir, { withFileTypes: true });
+function buildIndexRowsForDir(parentDir, existingMap, t) {
+  const entries = fs.readdirSync(parentDir, { withFileTypes: true });
   const reqDirs = entries.filter((e) => e.isDirectory() && isReqDirName(e.name));
-
   const rows = [];
+
   for (const entry of reqDirs) {
     const dirName = entry.name;
     const match = dirName.match(/^(REQ-\d+)(?:-(.*))?$/i);
@@ -1159,7 +1153,7 @@ function reindexProject(options = {}) {
     const id = match[1].toUpperCase();
     const fallbackTitle = match[2] || dirName;
 
-    const reqDirPath = path.join(projectDir, dirName);
+    const reqDirPath = path.join(parentDir, dirName);
     const srsPath = path.join(reqDirPath, "srs.md");
 
     let latestMtimeMs = 0;
@@ -1190,15 +1184,9 @@ function reindexProject(options = {}) {
     if (isExistingFile(srsPath)) {
       const srsContent = fs.readFileSync(srsPath, "utf8");
       const meta = extractSrsMetadata(srsContent);
-      if (meta.title) {
-        title = meta.title;
-      }
-      if (meta.description) {
-        description = meta.description;
-      }
-      if (meta.status) {
-        status = meta.status;
-      }
+      if (meta.title) title = meta.title;
+      if (meta.description) description = meta.description;
+      if (meta.status) status = meta.status;
     }
 
     if (prev) {
@@ -1212,11 +1200,33 @@ function reindexProject(options = {}) {
 
     const numMatch = id.match(/\d+/);
     const num = numMatch ? parseInt(numMatch[0], 10) : 0;
-
     rows.push({ num, id, title, description, status, createdAt, updatedAt });
   }
 
   rows.sort((a, b) => a.num - b.num);
+  return rows;
+}
+
+function reindexProject(options = {}) {
+  const { quiet = false } = options;
+  const projectDir = path.join(cwd, "project");
+  const indexPath = path.join(projectDir, "index.md");
+  if (!isExistingDir(projectDir)) {
+    fail("project/ directory not found.");
+    return { count: 0, changed: false };
+  }
+
+  const langConfig = detectProjectLanguage(cwd);
+  const t = getLangStrings(langConfig.code);
+
+  const existingMap = new Map();
+  if (isExistingFile(indexPath)) {
+    for (const row of parseIndexRows(fs.readFileSync(indexPath, "utf8"))) {
+      existingMap.set(row.id, row);
+    }
+  }
+
+  const rows = buildIndexRowsForDir(projectDir, existingMap, t);
 
   const idCountMap = new Map();
   for (const r of rows) {
@@ -1234,10 +1244,28 @@ function reindexProject(options = {}) {
   const prevContent = isExistingFile(indexPath) ? fs.readFileSync(indexPath, "utf8") : "";
   const nextContent = buildIndexMarkdown(langConfig.code, rows);
   fs.writeFileSync(indexPath, nextContent, "utf8");
+
+  let deprecatedChanged = false;
+  const deprecatedDir = path.join(projectDir, DEPRECATED_DIR_NAME);
+  if (isExistingDir(deprecatedDir)) {
+    const depIndexPath = path.join(deprecatedDir, "index.md");
+    const depExistingMap = new Map();
+    if (isExistingFile(depIndexPath)) {
+      for (const row of parseIndexRows(fs.readFileSync(depIndexPath, "utf8"))) {
+        depExistingMap.set(row.id, row);
+      }
+    }
+    const depRows = buildIndexRowsForDir(deprecatedDir, depExistingMap, t);
+    const prevDep = isExistingFile(depIndexPath) ? fs.readFileSync(depIndexPath, "utf8") : "";
+    const nextDep = buildIndexMarkdown(langConfig.code, depRows, t.deprecatedIndexTitle);
+    fs.writeFileSync(depIndexPath, nextDep, "utf8");
+    deprecatedChanged = prevDep !== nextDep;
+  }
+
   if (!quiet) {
     console.log(`sa-spec reindex: 已重新索引 ${rows.length} 個需求至 project/index.md`);
   }
-  return { count: rows.length, changed: prevContent !== nextContent };
+  return { count: rows.length, changed: prevContent !== nextContent || deprecatedChanged };
 }
 
 function ensureIndexRow(id, name, langCode = "zh-TW") {
@@ -2061,6 +2089,493 @@ function runMap(args = []) {
   console.log(formatTerminalMap(riskMap, focusResult));
 }
 
+function findReqDirInParent(parentDir, rawTarget) {
+  const entries = fs
+    .readdirSync(parentDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && isReqDirName(e.name));
+  const trimmed = String(rawTarget || "").trim();
+  const idMatch = trimmed.match(/^(?:REQ-)?(\d+)$/i);
+  const targetNum = idMatch ? parseInt(idMatch[1], 10) : null;
+  const targetSlug = slugify(trimmed);
+
+  let matched = entries.find((e) => e.name.toUpperCase() === trimmed.toUpperCase());
+  if (!matched && targetNum !== null) {
+    const numMatches = entries.filter((e) => parseReqIdNum(e.name) === targetNum);
+    if (numMatches.length > 1) {
+      return { error: `找到多個相同編號的需求目錄，請指定完整目錄名稱: ${numMatches.map((e) => e.name).join(", ")}` };
+    }
+    matched = numMatches[0] || null;
+  }
+  if (!matched && targetSlug) {
+    const slugMatches = entries
+      .filter((e) => e.name.replace(/^REQ-\d+-?/i, "").toLowerCase() === targetSlug)
+      .sort((a, b) => (parseReqIdNum(b.name) || 0) - (parseReqIdNum(a.name) || 0));
+    matched = slugMatches[0] || null;
+  }
+  return { matched };
+}
+
+function checkoutAnchoredFeatureBranch(targetBranch) {
+  const mainBranch = detectMainBranch(cwd);
+  const remote = getDefaultRemote(cwd);
+  if (remote) {
+    fetchRemote(cwd, remote);
+  }
+  let activeBranch = getCurrentBranch(cwd);
+
+  if (activeBranch === targetBranch) {
+    console.log(`已在目標分支: ${targetBranch}`);
+  } else {
+    const localExists =
+      spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/heads/${targetBranch}`], {
+        cwd,
+        encoding: "utf8"
+      }).status === 0;
+    const remoteExists =
+      Boolean(remote) &&
+      spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/remotes/${remote}/${targetBranch}`], {
+        cwd,
+        encoding: "utf8"
+      }).status === 0;
+
+    if (localExists) {
+      const switchRes = spawnSync("git", ["checkout", targetBranch], { cwd, encoding: "utf8" });
+      if (switchRes.status !== 0) {
+        fail(`切換至分支 ${targetBranch} 失敗，已中止: ${(switchRes.stderr || switchRes.stdout || "").trim()}`);
+        return null;
+      }
+      console.log(`已切換至既有分支: ${targetBranch}`);
+    } else if (remoteExists) {
+      const trackRes = spawnSync("git", ["checkout", "-b", targetBranch, "--track", `${remote}/${targetBranch}`], {
+        cwd,
+        encoding: "utf8"
+      });
+      if (trackRes.status !== 0) {
+        fail(`檢出遠端分支 ${remote}/${targetBranch} 失敗，已中止: ${(trackRes.stderr || trackRes.stdout || "").trim()}`);
+        return null;
+      }
+      console.log(`已檢出遠端分支: ${targetBranch}`);
+    } else {
+      let baseRef = mainBranch || null;
+      if (mainBranch && remote) {
+        const remoteMainRef = `${remote}/${mainBranch}`;
+        const hasRemoteMain =
+          spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/remotes/${remoteMainRef}`], {
+            cwd,
+            encoding: "utf8"
+          }).status === 0;
+        if (hasRemoteMain) {
+          const isAncestor =
+            spawnSync("git", ["merge-base", "--is-ancestor", mainBranch, remoteMainRef], {
+              cwd,
+              encoding: "utf8"
+            }).status === 0;
+          if (isAncestor) {
+            baseRef = remoteMainRef;
+          }
+        }
+      }
+      const checkoutArgs = baseRef ? ["checkout", "-b", targetBranch, baseRef] : ["checkout", "-b", targetBranch];
+      const branchRes = spawnSync("git", checkoutArgs, { cwd, encoding: "utf8" });
+      if (branchRes.status !== 0) {
+        fail(`建立分支 ${targetBranch} 失敗，已中止: ${(branchRes.stderr || branchRes.stdout || "").trim()}`);
+        return null;
+      }
+      console.log(`已從 ${baseRef || "HEAD"} 建立並切換至分支: ${targetBranch}`);
+    }
+    activeBranch = getCurrentBranch(cwd);
+  }
+
+  if (remote && activeBranch === targetBranch && activeBranch !== mainBranch) {
+    pushBranchToRemote(cwd, remote, activeBranch);
+  }
+  return { mainBranch, remote, activeBranch };
+}
+
+function appendLifecycleHistoryRow(historyAbsPath, { changeType, summary, status }) {
+  if (!isExistingFile(historyAbsPath)) return;
+  const raw = fs.readFileSync(historyAbsPath, "utf8");
+  const lines = raw.trimEnd().split(/\r?\n/);
+  let maxMinor = 1;
+  for (const line of lines) {
+    const m = line.match(/^\|\s*v0\.(\d+)\s*\|/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n >= maxMinor) maxMinor = n + 1;
+    }
+  }
+  const version = `v0.${maxMinor}`;
+  const safeSummary = String(summary || "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
+  const row = `| ${version} | ${formatLocalDate()} | ${changeType} | ${safeSummary} | SRS, UML, OpenAPI, DB, Handoff | ${status} |`;
+  fs.writeFileSync(historyAbsPath, `${lines.join("\n")}\n${row}\n`, "utf8");
+}
+
+function replaceStatusInFiles(reqAbsDir, files, statusRegex, nextStatus) {
+  for (const fileName of files) {
+    const fileAbs = path.join(reqAbsDir, fileName);
+    if (!isExistingFile(fileAbs)) continue;
+    const raw = fs.readFileSync(fileAbs, "utf8");
+    const next = raw.replace(statusRegex, (_, prefix, suffix) => `${prefix}${nextStatus}${suffix}`);
+    if (next !== raw) {
+      fs.writeFileSync(fileAbs, next, "utf8");
+    }
+  }
+}
+
+function commitAndAutoMergeLifecycleBranch({ args, currentBranch, mainBranch, remote, commitMessage, stagePathsFn, summaryLabel }) {
+  const systemSpecPath = path.join(cwd, "project", "system-spec.md");
+  const configMergeStrategy = isExistingFile(systemSpecPath)
+    ? extractMergeStrategy(fs.readFileSync(systemSpecPath, "utf8"))
+    : "auto-merge";
+  const shouldAutoMerge =
+    !args.includes("--no-merge") &&
+    !args.includes("--pr") &&
+    (args.includes("--auto-merge") || configMergeStrategy === "auto-merge");
+  const keepBranch = args.includes("--keep-branch");
+  const mindmapPumlAbs = path.join(cwd, "project", "mindmap.puml");
+  const derivedFiles = new Set(["project/index.md", `project/${DEPRECATED_DIR_NAME}/index.md`, "project/mindmap.puml"]);
+
+  if (currentBranch && mainBranch && currentBranch !== mainBranch) {
+    stagePathsFn();
+    const commitRes = spawnSync("git", ["commit", "-m", commitMessage], { cwd, encoding: "utf8" });
+    if (commitRes.status !== 0) {
+      const stagedCheck = spawnSync("git", ["diff", "--cached", "--name-only"], { cwd, encoding: "utf8" });
+      if ((stagedCheck.stdout || "").trim()) {
+        console.warn(`[Git 警告] 分支 ${currentBranch} 提交未建立: ${(commitRes.stderr || commitRes.stdout || "").trim()}`);
+        process.exitCode = 1;
+        return;
+      }
+    }
+    let featPushOk = true;
+    if (remote) {
+      featPushOk = pushBranchToRemote(cwd, remote, currentBranch);
+    }
+    if (!shouldAutoMerge) {
+      console.log(`提示：已略過自動合併，請透過 PR 審核分支 ${currentBranch}。`);
+      return;
+    }
+    const dirtyStatus = spawnSync("git", ["status", "--porcelain"], { cwd, encoding: "utf8" });
+    const dirtyOutput = dirtyStatus.status === 0 ? (dirtyStatus.stdout || "").trim() : "";
+    if (dirtyOutput) {
+      console.warn(`[Git 警告] 工作區仍有未提交的變更，已略過自動合併至 ${mainBranch}：\n${dirtyOutput}`);
+      return;
+    }
+    const checkoutRes = spawnSync("git", ["checkout", mainBranch], { cwd, encoding: "utf8" });
+    if (checkoutRes.status !== 0) {
+      console.error(`[Git 警告] 切換至主分支 ${mainBranch} 失敗: ${(checkoutRes.stderr || "").trim()}`);
+      process.exitCode = 1;
+      return;
+    }
+    if (remote) {
+      spawnSync("git", ["pull", "--ff-only", remote, mainBranch], { cwd, encoding: "utf8" });
+    }
+    const preMergeShaRes = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" });
+    const preMergeMainSha = preMergeShaRes.status === 0 ? (preMergeShaRes.stdout || "").trim() : null;
+    const mergeRes = spawnSync("git", ["merge", currentBranch, "--no-edit"], { cwd, encoding: "utf8" });
+    let mergedCleanly = mergeRes.status === 0;
+    if (!mergedCleanly) {
+      const conflictedRes = spawnSync("git", ["diff", "--name-only", "--diff-filter=U"], { cwd, encoding: "utf8" });
+      const conflictedFiles = conflictedRes.status === 0
+        ? (conflictedRes.stdout || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+        : [];
+      if (conflictedFiles.length > 0 && conflictedFiles.every((f) => derivedFiles.has(f))) {
+        reindexProject({ quiet: true });
+        spawnSync("git", ["add", "project/index.md"], { cwd, encoding: "utf8" });
+        const depIdxRel = `project/${DEPRECATED_DIR_NAME}/index.md`;
+        if (isExistingFile(path.join(cwd, depIdxRel))) {
+          spawnSync("git", ["add", depIdxRel], { cwd, encoding: "utf8" });
+        }
+        if (isExistingFile(mindmapPumlAbs)) {
+          fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
+          spawnSync("git", ["add", "project/mindmap.puml"], { cwd, encoding: "utf8" });
+        }
+        if (spawnSync("git", ["commit", "--no-edit"], { cwd, encoding: "utf8" }).status === 0) {
+          mergedCleanly = true;
+        }
+      }
+    }
+    if (!mergedCleanly) {
+      spawnSync("git", ["merge", "--abort"], { cwd, encoding: "utf8" });
+      spawnSync("git", ["checkout", currentBranch], { cwd, encoding: "utf8" });
+      console.error(`[Git 警告] 合併至 ${mainBranch} 發生衝突，已中止並切回 ${currentBranch}。`);
+      process.exitCode = 1;
+      return;
+    }
+    let mainPushOk = true;
+    if (remote) {
+      mainPushOk = pushBranchToRemote(cwd, remote, mainBranch);
+    }
+    if (remote && !mainPushOk) {
+      if (preMergeMainSha) {
+        spawnSync("git", ["reset", "--hard", preMergeMainSha], { cwd, encoding: "utf8" });
+      }
+      spawnSync("git", ["checkout", currentBranch], { cwd, encoding: "utf8" });
+      console.warn(
+        featPushOk
+          ? `[Git 保護退回] 推送主分支 ${mainBranch} 至 ${remote} 失敗，已退回本機 ${mainBranch} 並保留分支 ${currentBranch}。`
+          : `[Git 網路/權限退回] 推送失敗，已退回並保留本機分支 ${currentBranch}。`
+      );
+      return;
+    }
+    if (!keepBranch) {
+      deleteFeatureBranch(cwd, currentBranch, remote);
+    }
+    console.log(`${summaryLabel}（已合併回主分支 ${mainBranch}${remote ? ` 並推送至 ${remote}` : ""}）`);
+  }
+}
+
+function deprecateReq(args = []) {
+  const rawTarget =
+    getOption(args, "--id") ||
+    getOption(args, "--name") ||
+    getPositionalArgs(args, ["--id", "--name", "--reason", "--superseded-by"])[0];
+  const reason = getOption(args, "--reason") || "";
+  const rawSuperseded = getOption(args, "--superseded-by");
+  const supersededBy = rawSuperseded ? resolveReqIdOrFail(rawSuperseded) : "";
+  if (rawSuperseded && !supersededBy) return;
+
+  if (!rawTarget) {
+    fail("Usage: sa-spec deprecate --id REQ-001 [--reason \"...\"] [--superseded-by REQ-002] [--force] [--auto-merge | --pr | --no-merge] [--keep-branch]");
+    return;
+  }
+
+  const projectDir = path.join(cwd, "project");
+  if (!isExistingDir(projectDir)) {
+    fail("project/ 目錄不存在。");
+    return;
+  }
+
+  const { matched, error } = findReqDirInParent(projectDir, rawTarget);
+  if (error) {
+    fail(error);
+    return;
+  }
+  if (!matched) {
+    const slug = slugify(rawTarget);
+    const draftDir = slug ? path.join(projectDir, slug) : null;
+    if (draftDir && isExistingDir(draftDir) && isDraftSpecDir(draftDir, slug)) {
+      fail(
+        `錯誤: 草稿需求 "project/${slug}" 尚未完成定號，不可移入 ${DEPRECATED_DIR_NAME}/；若確定放棄此草稿，請直接刪除草稿目錄與 feature 分支。`
+      );
+      return;
+    }
+    fail(`找不到可棄用的已定號需求目錄: "${rawTarget}"（僅支援已歸檔之 project/REQ-*）。`);
+    return;
+  }
+
+  const reqDirName = matched.name;
+  const reqId = (reqDirName.match(/^(REQ-\d+)/i) || ["", reqDirName])[1].toUpperCase();
+  const slugPart = reqDirName.replace(/^REQ-\d+-?/i, "");
+  const force = args.includes("--force");
+
+  const riskMap = buildRiskMap(cwd);
+  const blast = queryFocusBlastRadius(riskMap, reqDirName);
+  if (blast && blast.directAffected.length > 0 && !force) {
+    fail(
+      `無法棄用 ${reqDirName}：仍有 ${blast.directAffected.length} 個現行需求直接依賴此需求（${blast.directAffected.join(", ")}）。\n` +
+        `請先修訂依賴方（例如轉移共用資料表定義或移除引用），或於確認一併下線後加上 --force 執行。`
+    );
+    return;
+  }
+
+  let gitInfo = null;
+  if (!args.includes("--no-branch") && isGitWorkingTree(cwd)) {
+    gitInfo = checkoutAnchoredFeatureBranch(`feat/deprecate-${reqId}`);
+    if (!gitInfo) return;
+  }
+
+  const reqAbsDir = path.join(projectDir, reqDirName);
+  if (!isExistingDir(reqAbsDir)) {
+    fail(`在分支中找不到需求目錄: project/${reqDirName}`);
+    return;
+  }
+
+  const langConfig = detectProjectLanguage(cwd);
+  const t = getLangStrings(langConfig.code);
+  const anyStatusRe =
+    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안|已審核|已核准|Approved|已审核|承認済み|승인됨)(`?\*{0,2})\s*$/im;
+  replaceStatusInFiles(reqAbsDir, ["srs.md", "handoff.md", "db-schema.md"], anyStatusRe, t.deprecated);
+
+  const reqRiskInfo = blast && blast.requirement ? blast.requirement : { apis: [], tables: [] };
+  const hasUi = isExistingFile(path.join(reqAbsDir, "uml", "wireframe.puml"));
+  const handoffAbs = path.join(reqAbsDir, "handoff.md");
+  if (isExistingFile(handoffAbs)) {
+    const cleanedHandoff = stripDeprecatedHandoffSection(fs.readFileSync(handoffAbs, "utf8")).trimEnd();
+    const depSection = buildDeprecatedHandoffSection(langConfig.code, {
+      reqId,
+      reqDirName,
+      reason,
+      supersededBy,
+      apis: reqRiskInfo.apis || [],
+      tables: reqRiskInfo.tables || [],
+      hasUi,
+      date: formatLocalDate()
+    });
+    fs.writeFileSync(handoffAbs, `${cleanedHandoff}\n\n${depSection}\n`, "utf8");
+  }
+
+  const histSummary = [reason || t.deprecateChangeType, supersededBy ? `Superseded by ${supersededBy}` : ""]
+    .filter(Boolean)
+    .join(" — ");
+  appendLifecycleHistoryRow(path.join(reqAbsDir, "history.md"), {
+    changeType: t.deprecateChangeType,
+    summary: histSummary,
+    status: t.deprecated
+  });
+
+  const deprecatedRoot = path.join(projectDir, DEPRECATED_DIR_NAME);
+  fs.mkdirSync(deprecatedRoot, { recursive: true });
+  const targetAbsDir = path.join(deprecatedRoot, reqDirName);
+  if (fs.existsSync(targetAbsDir)) {
+    fail(`備份目標目錄已存在: project/${DEPRECATED_DIR_NAME}/${reqDirName}`);
+    return;
+  }
+  fs.renameSync(reqAbsDir, targetAbsDir);
+
+  reindexProject({ quiet: true });
+  const mindmapPumlAbs = path.join(cwd, "project", "mindmap.puml");
+  if (isExistingFile(mindmapPumlAbs)) {
+    fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
+  }
+
+  console.log(`\n已棄用並備份需求：project/${reqDirName} -> project/${DEPRECATED_DIR_NAME}/${reqDirName}（保留編號 ${reqId}）`);
+
+  if (gitInfo && gitInfo.activeBranch && gitInfo.mainBranch) {
+    commitAndAutoMergeLifecycleBranch({
+      args,
+      currentBranch: gitInfo.activeBranch,
+      mainBranch: gitInfo.mainBranch,
+      remote: gitInfo.remote,
+      commitMessage: `docs(${reqId}): deprecate ${slugPart || reqId} - 棄用備份歸檔`,
+      stagePathsFn: () => {
+        const toAdd = [
+          path.posix.join("project", DEPRECATED_DIR_NAME, reqDirName),
+          path.posix.join("project", DEPRECATED_DIR_NAME, "index.md"),
+          "project/index.md"
+        ];
+        if (isExistingFile(mindmapPumlAbs)) toAdd.push("project/mindmap.puml");
+        spawnSync("git", ["add", "-A", "--", ...toAdd], { cwd, encoding: "utf8" });
+        const trackedOld = spawnSync("git", ["ls-files", "--", path.posix.join("project", reqDirName)], {
+          cwd,
+          encoding: "utf8"
+        });
+        if (trackedOld.status === 0 && (trackedOld.stdout || "").trim()) {
+          spawnSync("git", ["add", "-u", "--", path.posix.join("project", reqDirName)], { cwd, encoding: "utf8" });
+        }
+      },
+      summaryLabel: `已完成 ${reqId} 棄用備份歸檔`
+    });
+  }
+}
+
+function restoreReq(args = []) {
+  const rawTarget =
+    getOption(args, "--id") ||
+    getOption(args, "--name") ||
+    getPositionalArgs(args, ["--id", "--name", "--reason"])[0];
+  const reason = getOption(args, "--reason") || "";
+  if (!rawTarget) {
+    fail("Usage: sa-spec restore --id REQ-001 [--reason \"...\"] [--auto-merge | --pr | --no-merge] [--keep-branch]");
+    return;
+  }
+
+  const projectDir = path.join(cwd, "project");
+  const deprecatedRoot = path.join(projectDir, DEPRECATED_DIR_NAME);
+  if (!isExistingDir(deprecatedRoot)) {
+    fail(`找不到備份目錄 project/${DEPRECATED_DIR_NAME}/。`);
+    return;
+  }
+
+  const { matched, error } = findReqDirInParent(deprecatedRoot, rawTarget);
+  if (error) {
+    fail(error);
+    return;
+  }
+  if (!matched) {
+    fail(`在 project/${DEPRECATED_DIR_NAME}/ 中找不到可還原的需求: "${rawTarget}"。`);
+    return;
+  }
+
+  const reqDirName = matched.name;
+  const reqId = (reqDirName.match(/^(REQ-\d+)/i) || ["", reqDirName])[1].toUpperCase();
+  const slugPart = reqDirName.replace(/^REQ-\d+-?/i, "");
+  const activeTargetDir = path.join(projectDir, reqDirName);
+  if (fs.existsSync(activeTargetDir)) {
+    fail(`現行目錄已存在同名需求，無法還原: project/${reqDirName}`);
+    return;
+  }
+
+  let gitInfo = null;
+  if (!args.includes("--no-branch") && isGitWorkingTree(cwd)) {
+    gitInfo = checkoutAnchoredFeatureBranch(`feat/restore-${reqId}`);
+    if (!gitInfo) return;
+  }
+
+  const depAbsDir = path.join(deprecatedRoot, reqDirName);
+  if (!isExistingDir(depAbsDir)) {
+    fail(`在分支中找不到已棄用需求目錄: project/${DEPRECATED_DIR_NAME}/${reqDirName}`);
+    return;
+  }
+
+  const langConfig = detectProjectLanguage(cwd);
+  const t = getLangStrings(langConfig.code);
+  const deprecatedStatusRe =
+    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:已棄用|Deprecated|已弃用|廃止|폐기됨)(`?\*{0,2})\s*$/im;
+  replaceStatusInFiles(depAbsDir, ["srs.md", "handoff.md", "db-schema.md"], deprecatedStatusRe, t.pending);
+
+  const handoffAbs = path.join(depAbsDir, "handoff.md");
+  if (isExistingFile(handoffAbs)) {
+    const restoredHandoff = stripDeprecatedHandoffSection(fs.readFileSync(handoffAbs, "utf8")).trimEnd();
+    fs.writeFileSync(handoffAbs, `${restoredHandoff}\n`, "utf8");
+  }
+
+  appendLifecycleHistoryRow(path.join(depAbsDir, "history.md"), {
+    changeType: t.restoreChangeType,
+    summary: reason || t.restoreChangeType,
+    status: t.pending
+  });
+
+  fs.renameSync(depAbsDir, activeTargetDir);
+  reindexProject({ quiet: true });
+  const mindmapPumlAbs = path.join(cwd, "project", "mindmap.puml");
+  if (isExistingFile(mindmapPumlAbs)) {
+    fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
+  }
+
+  console.log(`\n已還原需求：project/${DEPRECATED_DIR_NAME}/${reqDirName} -> project/${reqDirName}（狀態重設為「${t.pending}」）`);
+
+  if (gitInfo && gitInfo.activeBranch && gitInfo.mainBranch) {
+    commitAndAutoMergeLifecycleBranch({
+      args,
+      currentBranch: gitInfo.activeBranch,
+      mainBranch: gitInfo.mainBranch,
+      remote: gitInfo.remote,
+      commitMessage: `docs(${reqId}): restore ${slugPart || reqId} - 恢復啟用需求`,
+      stagePathsFn: () => {
+        const toAdd = [
+          path.posix.join("project", reqDirName),
+          path.posix.join("project", DEPRECATED_DIR_NAME, "index.md"),
+          "project/index.md"
+        ];
+        if (isExistingFile(mindmapPumlAbs)) toAdd.push("project/mindmap.puml");
+        spawnSync("git", ["add", "-A", "--", ...toAdd], { cwd, encoding: "utf8" });
+        const trackedOld = spawnSync(
+          "git",
+          ["ls-files", "--", path.posix.join("project", DEPRECATED_DIR_NAME, reqDirName)],
+          { cwd, encoding: "utf8" }
+        );
+        if (trackedOld.status === 0 && (trackedOld.stdout || "").trim()) {
+          spawnSync("git", ["add", "-u", "--", path.posix.join("project", DEPRECATED_DIR_NAME, reqDirName)], {
+            cwd,
+            encoding: "utf8"
+          });
+        }
+      },
+      summaryLabel: `已完成 ${reqId} 還原並重設為 ${t.pending}`
+    });
+  }
+}
+
 function showHelp() {
   console.log(`sa-spec
 
@@ -2069,6 +2584,8 @@ Usage:
   sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]
   sa-spec revise --id REQ-001 [--no-branch]
   sa-spec finalize --name <login|REQ-001> [--slug login] [--auto-merge | --pr | --no-merge] [--keep-branch] [--skip-check]
+  sa-spec deprecate --id REQ-001 [--reason "..."] [--superseded-by REQ-002] [--force] [--auto-merge | --pr | --no-merge] [--keep-branch]
+  sa-spec restore --id REQ-001 [--reason "..."] [--auto-merge | --pr | --no-merge] [--keep-branch]
   sa-spec instructions [init|propose|analyze|commit|pdf|map] [--with-rules] [--json]
   sa-spec rules [name|all] [--list] [--json]
   sa-spec templates [name] [--lang <code>] [--list] [--json]
