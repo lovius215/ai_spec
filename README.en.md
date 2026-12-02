@@ -129,13 +129,32 @@ To solve sequential ID collisions and Git merge conflicts in team environments, 
 
 ```mermaid
 flowchart TD
-    A["New Requirement: scp or sa-spec new --branch"] --> B["Create & switch to feat/cart branch<br/>Push branch to remote if configured<br/>Draft directory: project/cart/"]
-    B --> C["AI Analysis: sca<br/>Uses {{REQ_ID}} placeholder<br/>Pre-check against master spec baseline"]
-    C --> D{"User Approved?<br/>Execute scc or finalize"}
-    D --> E["Push branch to remote & fetch first<br/>Then query latest ID N from master"]
-    E --> F["Auto assign project/REQ-N+1-cart/<br/>Replace {{REQ_ID}}, commit & push branch"]
-    F --> G["Auto merge into master & push to remote<br/>Dynamically rebuild project/index.md"]
-    G --> H["Closed Loop: Zero conflicts, Continuous IDs!"]
+    Init["1. init (sci)<br/>Lock language + init Git + install hooks"] --> Choice{"New or Revise Existing?"}
+
+    Choice -- "New (scp)" --> New["sa-spec new --name &lt;slug&gt; --branch [--no-ui]<br/>Switch to feat/&lt;slug&gt; &amp; push to remote<br/>Create project/&lt;slug&gt;/ ({{REQ_ID}})<br/>Auto-run Risk &amp; Impact Pre-Check"]
+    Choice -- "Revise REQ (scp / revise)" --> Revise["sa-spec revise --id REQ-xxx<br/>Branch feat/REQ-xxx-&lt;slug&gt; from main &amp; push<br/>Reset status to Pending<br/>Auto-run 1-hop/2-hop Blast Radius Check"]
+
+    New --> Analyze
+    Revise --> Analyze
+
+    Analyze["2. analyze (sca)<br/>git fetch main baseline<br/>Filter related REQ-* via impactIndex + riskMap"] --> Conflict{"Conflicts found?"}
+
+    Conflict -- "Yes" --> Stop["Halt drafting immediately<br/>List conflicts + up to 3 clarifying questions"]
+    Stop -- "After user answers" --> Analyze
+
+    Conflict -- "No" --> Draft["Draft pending spec package<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec proposals + dual Checklists"]
+
+    Draft --> Check["3. sa-spec check --strict<br/>Verify deliverables, 1-diagram-per-file, OpenAPI/YAML<br/>Cross-file consistency &amp; no TBD when Approved"]
+
+    Check --> Commit["4. commit (scc)<br/>User approves &amp; marks Approved<br/>Run sa-spec finalize --name &lt;slug|REQ-xxx&gt;"]
+
+    Commit --> Finalize["Push branch &amp; fetch remote first<br/>Assign next REQ-xxx (or keep REQ-xxx on revision)<br/>Update index.md &amp; mindmap.puml"]
+
+    Finalize --> Merge{"Default auto-merge<br/>(or --pr / protected main)"}
+    Merge -- "Merge &amp; push OK" --> Clean["Merge into main/master &amp; push<br/>Auto-delete local &amp; remote feature branch"]
+    Merge -- "Protected main / offline / --pr" --> Keep["Roll back local main safely<br/>Keep feature branch for PR"]
+
+    Clean --> Next["5. Handoff / Export<br/>Coding Agent reads handoff.md first<br/>or run sa-spec pdf / sa-spec map --html"]
 ```
 
 1. **Draft Phase (No ID Contention)**: Run `sa-spec new --name checkout --branch` or prompt `scp checkout` in AI chat. It creates `feat/checkout` (and automatically pushes it to Git remote if configured) and `project/checkout/` using `{{REQ_ID}}`. Parallel branches never collide. If an idea is abandoned, deleting the branch leaves zero ghost IDs.

@@ -129,13 +129,32 @@ sa-spec --version
 
 ```mermaid
 flowchart TD
-    A["요구사항 제안: scp 또는 sa-spec new --branch"] --> B["feat/cart 브랜치 생성 및 전환<br/>remote가 있으면 브랜치 자동 push<br/>초안 디렉토리: project/cart/"]
-    B --> C["AI 분석 및 초안: sca<br/>내부에서 {{REQ_ID}} 플레이스홀더 사용<br/>master 최신 사양 기반 충돌 검사"]
-    C --> D{"사용자 승인 완료?<br/>scc 또는 finalize 실행"}
-    D --> E["먼저 브랜치를 remote에 push 및 fetch 동기화<br/>그 후 master에서 최신 번호 N 자동 확인"]
-    E --> F["project/REQ-N+1-cart/ 자동 채번 및 커밋<br/>{{REQ_ID}}를 공식 번호로 일괄 치환"]
-    F --> G["master 브랜치로 자동 머지 및 remote push<br/>project/index.md 동적 재생성"]
-    G --> H["자동 루프 완성: 충돌 제로, 연속된 번호 유지!"]
+    Init["1. init (sci)<br/>언어 고정 + Git 초기화 + hooks 설치"] --> Choice{"신규 요구사항 or 기존 요구사항 수정?"}
+
+    Choice -- "신규 (scp)" --> New["sa-spec new --name &lt;slug&gt; --branch [--no-ui]<br/>feat/&lt;slug&gt; 전환 &amp; remote 자동 push<br/>project/&lt;slug&gt;/ ({{REQ_ID}}) 생성<br/>[연관·리스크 사전 점검] 자동 실행"]
+    Choice -- "기존 REQ 수정 (scp / revise)" --> Revise["sa-spec revise --id REQ-xxx<br/>최신 메인에서 feat/REQ-xxx-&lt;slug&gt; 분기 &amp; push<br/>상태를 확인 대기 로 초기화<br/>[1-hop/2-hop 폭발 반경 점검] 자동 실행"]
+
+    New --> Analyze
+    Revise --> Analyze
+
+    Analyze["2. analyze (sca)<br/>git fetch로 메인 기준선 동기화<br/>impactIndex + riskMap으로 관련 REQ-* 선별"] --> Conflict{"충돌 발견?"}
+
+    Conflict -- "있음" --> Stop["설계 산출물 생성 중단<br/>충돌 원인 + 최대 3개 확인 질문 제시"]
+    Stop -- "사용자 답변 후" --> Analyze
+
+    Conflict -- "없음" --> Draft["승인 대기 초안 생성<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec 제안 + 이중 체크리스트"]
+
+    Draft --> Check["3. sa-spec check --strict<br/>필수 파일·단일 파일 단일 다이어그램·OpenAPI/YAML<br/>문서 간 정합성·승인 시 TBD 차단 검증"]
+
+    Check --> Commit["4. commit (scc)<br/>사용자 승인 후 승인됨 으로 변경<br/>sa-spec finalize --name &lt;slug|REQ-xxx&gt; 실행"]
+
+    Commit --> Finalize["브랜치 선행 push &amp; remote fetch<br/>신규는 최신 REQ-xxx 채번 / 수정은 기존 REQ-xxx 유지<br/>index.md &amp; mindmap.puml 갱신"]
+
+    Finalize --> Merge{"기본 auto-merge<br/>(또는 --pr / 메인 브랜치 보호)"}
+    Merge -- "병합 &amp; push 성공" --> Clean["main/master 병합 &amp; push<br/>로컬·원격 feature 브랜치 자동 삭제"]
+    Merge -- "메인 보호 / 오프라인 / --pr" --> Keep["로컬 메인 안전 복구<br/>PR용 feature 브랜치 유지"]
+
+    Clean --> Next["5. 개발 인계 / 내보내기<br/>Coding Agent는 handoff.md 우선 읽기<br/>또는 sa-spec pdf / sa-spec map --html"]
 ```
 
 1. **초안 단계 번호 미선점**: `scp` 또는 `sa-spec new --branch` 명령으로 독립 브랜치를 생성하고(Git remote가 설정되어 있으면 자동으로 remote에 push) `project/cart/`와 `{{REQ_ID}}` 플레이스홀더를 사용합니다. 요구사항이 중도 폐기되어도 브랜치만 삭제하면 되며, 결번(고스트 번호)이 발생하지 않습니다.
