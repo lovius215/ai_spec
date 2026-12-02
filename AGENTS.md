@@ -105,7 +105,10 @@ commit (scc) -> 先推分支至 remote -> 定號（既有修訂保留 REQ-xxx）
 
 ```text
 project/
-  index.md
+  index.md            # 現行需求索引
+  refs.md             # Table / API ↔ 現行需求雙向關聯對照表（自動生成）
+  master-schema.md    # 現行系統 DB Schema 欄位快照（依 REQ-* 自動彙整）
+  _deprecated/        # 已棄用需求備份（含獨立 index.md 與含日期／原因的 refs.md）
   REQ-001-name/
     srs.md
     uml/
@@ -115,6 +118,8 @@ project/
     handoff.md
     history.md
 ```
+
+> 若團隊需加入公司專屬命名、資安或稽核規範，可在專案根目錄建立 `.sa-spec/rules/*.md`（如 `company-security.md` 或擴充同名 `db-table.md`），`sa-spec instructions` 與 `sa-spec rules` 會自動偵測載入，且不受 `sa-spec upgrade` 清除。
 
 
 <claude-mem-context>

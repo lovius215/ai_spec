@@ -3206,3 +3206,209 @@ test("#40 deprecate/restore second-pass hardening: active deprecated guard, self
     fs.rmSync(shimBinDir, { recursive: true, force: true });
   }
 });
+
+test("#41 Tier-1 upgrades: API path param normalization, sensitive-domain denoising, project/master-schema.md snapshot, and .sa-spec/rules custom overrides", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-41-tier1-"));
+  const runGit = (args) => execFileSync("git", args, { cwd: tmpDir, encoding: "utf8" });
+
+  try {
+    assert.equal(runCli(tmpDir, ["init", "--lang", "zh-TW"]).status, 0);
+    assert.equal(fs.existsSync(path.join(tmpDir, "project", "refs.md")), true);
+    assert.equal(fs.existsSync(path.join(tmpDir, "project", "master-schema.md")), true);
+
+    runGit(["config", "user.email", "test@example.com"]);
+    runGit(["config", "user.name", "Tester"]);
+    runGit(["add", "."]);
+    runGit(["commit", "-m", "chore: init"]);
+
+    // 1. REQ-001: defines `users(id, email, status)` & `GET /api/v1/users/{id}`, explicitly says NO payment / NO login & out-of-scope payment
+    assert.equal(runCli(tmpDir, ["new", "--name", "user-view", "--slug", "user-view", "--branch", "--no-ui"]).status, 0);
+    const req1Draft = path.join(tmpDir, "project", "user-view");
+    fs.writeFileSync(
+      path.join(req1Draft, "srs.md"),
+      [
+        "# 需求規格書 (SRS) - {{REQ_ID}} user-view",
+        "",
+        "- 狀態：已審核",
+        "",
+        "## 摘要",
+        "唯讀檢視基本公開資料；本需求不涉及付款、無需登入、無個人資料加密或任何刪除資料遷移。",
+        "",
+        "## 功能需求",
+        "- 讀取會員公開暱稱。",
+        "",
+        "## 驗收條件",
+        "- 回傳 200。",
+        "",
+        "## 不要開發什麼",
+        "- 信用卡金流扣款、OAuth JWT 認證與 DROP TABLE。",
+        ""
+      ].join("\n"),
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req1Draft, "openapi.yaml"),
+      "openapi: 3.0.3\ninfo:\n  title: user-view\n  version: 1.0.0\npaths:\n  /api/v1/users/{id}:\n    get:\n      responses:\n        '200':\n          description: OK\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req1Draft, "db-schema.md"),
+      [
+        "# DB Schema - {{REQ_ID}} user-view",
+        "",
+        "- 狀態：已審核",
+        "",
+        "## `users`",
+        "| 欄位 | 型別 | Nullable | 約束 | 說明 |",
+        "|---|---|---|---|---|",
+        "| id | UUID | NO | PK | 主鍵 |",
+        "| email | VARCHAR(255) | NO | UNIQUE | 信箱 |",
+        "| status | VARCHAR(20) | NO | DEFAULT 'active' | 狀態 |"
+      ].join("\n"),
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req1Draft, "handoff.md"),
+      [
+        "# Handoff - {{REQ_ID}} user-view",
+        "",
+        "- 狀態：已審核",
+        "",
+        "## UI 範圍",
+        "無 UI 介面需求",
+        "",
+        "## API 契約",
+        "- GET /api/v1/users/{id}",
+        "",
+        "## DB 變更",
+        "- users (id, email, status)",
+        "",
+        "## 驗收條件",
+        "- 回傳 200",
+        "",
+        "## 開發限制",
+        "- 嚴禁 AI 執行 DROP TABLE 或 DELETE。"
+      ].join("\n"),
+      "utf8"
+    );
+    const fin1 = runCli(tmpDir, ["finalize", "--name", "user-view"]);
+    assert.equal(fin1.status, 0, fin1.stderr + fin1.stdout);
+
+    // Sensitive-domain denoising: REQ-001 only mentioned negated/out-of-scope keywords -> 0 sensitive domains!
+    const map1 = JSON.parse(runCli(tmpDir, ["map", "--json"]).stdout);
+    const req1Map = map1.requirements.find((r) => r.dir === "REQ-001-user-view");
+    assert.ok(req1Map);
+    assert.equal(req1Map.riskScore, 0, `Expected 0 riskScore after denoising, got ${req1Map.riskScore}: ${req1Map.riskReasons.join("; ")}`);
+
+    // 2. REQ-002: uses different param name `GET /api/v1/users/{userId}` & evolves `users` with `phone` + updated `status`, plus real Stripe payment
+    assert.equal(runCli(tmpDir, ["new", "--name", "user-billing", "--slug", "user-billing", "--branch", "--no-ui"]).status, 0);
+    const req2Draft = path.join(tmpDir, "project", "user-billing");
+    fs.writeFileSync(
+      path.join(req2Draft, "srs.md"),
+      "# 需求規格書 (SRS) - {{REQ_ID}} user-billing\n\n- 狀態：已審核\n\n## 摘要\n擴充聯絡電話並串接 Stripe 付款結帳。\n\n## 功能需求\n- 新增 phone 與結帳扣款。\n\n## 驗收條件\n- 扣款成功回傳 200。\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req2Draft, "openapi.yaml"),
+      "openapi: 3.0.3\ninfo:\n  title: user-billing\n  version: 1.0.0\npaths:\n  /api/v1/users/{userId}:\n    get:\n      responses:\n        '200':\n          description: OK\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req2Draft, "db-schema.md"),
+      [
+        "# DB Schema - {{REQ_ID}} user-billing",
+        "",
+        "- 狀態：已審核",
+        "",
+        "## `users`",
+        "| 欄位 | 型別 | Nullable | 約束 | 說明 |",
+        "|---|---|---|---|---|",
+        "| status | VARCHAR(32) | NO | DEFAULT 'verified' | 升級狀態機 |",
+        "| phone | VARCHAR(30) | YES | INDEX | 手機號碼 |"
+      ].join("\n"),
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req2Draft, "handoff.md"),
+      "# Handoff - {{REQ_ID}} user-billing\n\n- 狀態：已審核\n\n## UI 範圍\n無 UI 介面需求\n\n## API 契約\n- GET /api/v1/users/{userId}\n\n## DB 變更\n- users (+phone, alter status)\n\n## 驗收條件\n- 成功回傳 200\n",
+      "utf8"
+    );
+    const fin2 = runCli(tmpDir, ["finalize", "--name", "user-billing"]);
+    assert.equal(fin2.status, 0, fin2.stderr + fin2.stdout);
+
+    // Impact & Map detect normalized API collision `{id}` vs `{userId}`
+    const impactData = JSON.parse(runCli(tmpDir, ["impact", "--json"]).stdout);
+    assert.equal(impactData.apiCollisions.length, 1);
+    assert.equal(impactData.apiCollisions[0].endpoint, "GET /api/v1/users/{*}");
+    assert.deepEqual(impactData.apiCollisions[0].variants, ["GET /api/v1/users/{id}", "GET /api/v1/users/{userId}"]);
+    assert.deepEqual(impactData.apiCollisions[0].dirs, ["REQ-001-user-view", "REQ-002-user-billing"]);
+
+    const map2 = JSON.parse(runCli(tmpDir, ["map", "--json"]).stdout);
+    assert.equal(map2.sharedApis.length, 1);
+    assert.equal(map2.sharedApis[0].endpoint, "GET /api/v1/users/{*}");
+    const req2Map = map2.requirements.find((r) => r.dir === "REQ-002-user-billing");
+    assert.ok(req2Map.riskReasons.some((r) => /金流與帳務交易/.test(r)));
+
+    const focusNormApi = JSON.parse(runCli(tmpDir, ["map", "--focus", "GET /api/v1/users/{uid}", "--json"]).stdout);
+    assert.equal(focusNormApi.focus.targetType, "api");
+    assert.deepEqual(focusNormApi.focus.directAffected, ["REQ-001-user-view", "REQ-002-user-billing"]);
+
+    // 3. Master DB Schema snapshot merges columns chronologically across REQ-001 & REQ-002
+    const masterPath = path.join(tmpDir, "project", "master-schema.md");
+    const masterMd = fs.readFileSync(masterPath, "utf8");
+    assert.match(masterMd, /REQ-001 → REQ-002/);
+    assert.match(masterMd, /\| `id` \| `UUID` \| NO \| PK \| 主鍵 \| REQ-001 \|/);
+    assert.match(masterMd, /\| `email` \| `VARCHAR\(255\)` \| NO \| UNIQUE \| 信箱 \| REQ-001 \|/);
+    assert.match(masterMd, /\| `status` \| `VARCHAR\(32\)` \| NO \| DEFAULT 'verified' \| 升級狀態機 \| REQ-001 → REQ-002 \|/);
+    assert.match(masterMd, /\| `phone` \| `VARCHAR\(30\)` \| YES \| INDEX \| 手機號碼 \| REQ-002 \|/);
+
+    // 4. Project-level custom rules in .sa-spec/rules/*.md
+    const customRulesDir = path.join(tmpDir, ".sa-spec", "rules");
+    fs.mkdirSync(customRulesDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(customRulesDir, "company-security.md"),
+      "# Company Security Baseline\n\nAll endpoints MUST enforce trace_id headers.\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(customRulesDir, "db-table.md"),
+      "# Team DB Extension\n\nEvery table MUST include tenant_id.\n",
+      "utf8"
+    );
+
+    // Strict check passes (no legacy rules/ error) and upgrade preserves .sa-spec/rules/
+    const strictCheck = JSON.parse(runCli(tmpDir, ["check", "--strict", "--json"]).stdout);
+    assert.equal(strictCheck.ok, true);
+    assert.equal(strictCheck.legacyAssets.rules, false);
+    assert.equal(runCli(tmpDir, ["upgrade"]).status, 0);
+    assert.equal(fs.existsSync(path.join(customRulesDir, "company-security.md")), true);
+
+    const rulesList = JSON.parse(runCli(tmpDir, ["rules", "--list", "--json"]).stdout);
+    const secRule = rulesList.rules.find((r) => r.name === "company-security");
+    const dbRule = rulesList.rules.find((r) => r.name === "db-table");
+    assert.equal(secRule && secRule.source, "project");
+    assert.equal(dbRule && dbRule.source, "builtin+project");
+
+    const mergedDbRule = JSON.parse(runCli(tmpDir, ["rules", "db-table", "--json"]).stdout);
+    assert.match(mergedDbRule.content, /Every table MUST include tenant_id/);
+
+    const instAnalyze = JSON.parse(runCli(tmpDir, ["instructions", "analyze", "--with-rules", "--json"]).stdout);
+    assert.deepEqual(instAnalyze.context.customRules, ["company-security", "db-table"]);
+    assert.equal(instAnalyze.projectRules.length, 2);
+    assert.ok(instAnalyze.rules.some((r) => r.name === "db-table" && /tenant_id/.test(r.content)));
+
+    const instAnalyzeMd = runCli(tmpDir, ["instructions", "analyze"]).stdout;
+    assert.match(instAnalyzeMd, /專案級客製規則 \(\.sa-spec\/rules\/\)/);
+    assert.match(instAnalyzeMd, /trace_id headers/);
+
+    // 5. Deprecating REQ-002 removes `phone` & REQ-002 from master-schema.md cleanly
+    const dep2 = runCli(tmpDir, ["deprecate", "--id", "REQ-002", "--reason", "billing split", "--force"]);
+    assert.equal(dep2.status, 0, dep2.stderr + dep2.stdout);
+    const masterAfterDep = fs.readFileSync(masterPath, "utf8");
+    assert.doesNotMatch(masterAfterDep, /`phone`/);
+    assert.doesNotMatch(masterAfterDep, /REQ-002/);
+    assert.match(masterAfterDep, /`VARCHAR\(20\)`/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

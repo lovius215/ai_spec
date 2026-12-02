@@ -1491,6 +1491,120 @@ function buildDeprecatedRefsMarkdown(langCode, deprecatedItems = []) {
   ].join("\n");
 }
 
+const MASTER_SCHEMA_COPY = {
+  "zh-tw": {
+    title: "Master DB Schema（現行系統資料表快照）",
+    subtitle: "> 由 `sa-spec` 依 `REQ-*` 編號順序自動彙整（僅含現行需求與草稿；已棄用需求不納入）。請勿手動編輯。",
+    summarySection: "現行資料表總覽",
+    summaryHeaders: ["Table", "欄位數", "演化來源 (REQ-*)", "最後更新"],
+    detailSection: "各資料表最新欄位定義 (As-Is Snapshot)",
+    colHeaders: ["欄位", "型別", "Nullable", "約束", "說明", "演化來源"],
+    sourceLabel: "演化來源",
+    noColumns: "（此表尚未定義具體欄位明細表，僅見於標題／CREATE 宣告）",
+    none: "（尚無現行資料表定義）"
+  },
+  en: {
+    title: "Master DB Schema (As-Is System Snapshot)",
+    subtitle: "> Auto-merged chronologically by `sa-spec` across active `REQ-*` and drafts (excludes `_deprecated`). Do not edit manually.",
+    summarySection: "Active Tables Summary",
+    summaryHeaders: ["Table", "Columns", "Sources (REQ-*)", "Last Updated By"],
+    detailSection: "Latest Column Definitions (As-Is Snapshot)",
+    colHeaders: ["Column", "Type", "Nullable", "Constraints", "Description", "Source"],
+    sourceLabel: "Sources",
+    noColumns: "(No column table parsed yet; table declared via heading only)",
+    none: "(No active tables defined yet)"
+  },
+  "zh-cn": {
+    title: "Master DB Schema（现行系统数据表快照）",
+    subtitle: "> 由 `sa-spec` 按 `REQ-*` 编号顺序自动汇总（仅含现行需求与草稿；已弃用需求不纳入）。请勿手动编辑。",
+    summarySection: "现行数据表总览",
+    summaryHeaders: ["Table", "字段数", "演化来源 (REQ-*)", "最后更新"],
+    detailSection: "各数据表最新字段定义 (As-Is Snapshot)",
+    colHeaders: ["字段", "类型", "Nullable", "约束", "说明", "演化来源"],
+    sourceLabel: "演化来源",
+    noColumns: "（此表尚未定义具体字段明细表，仅见于标题／CREATE 声明）",
+    none: "（尚无现行数据表定义）"
+  },
+  ja: {
+    title: "Master DB Schema（現行テーブルスナップショット）",
+    subtitle: "> `sa-spec` により現行 `REQ-*` 順で自動統合（廃止要件は除外）。手動編集不可。",
+    summarySection: "現行テーブル一覧",
+    summaryHeaders: ["Table", "カラム数", "変更履歴 (REQ-*)", "最終更新"],
+    detailSection: "最新カラム定義 (As-Is Snapshot)",
+    colHeaders: ["カラム名", "型", "Nullable", "制約", "説明", "変更元"],
+    sourceLabel: "変更履歴",
+    noColumns: "（カラム定義表は未記載、テーブル見出しのみ）",
+    none: "（現行テーブル定義なし）"
+  },
+  ko: {
+    title: "Master DB Schema (현행 테이블 스냅샷)",
+    subtitle: "> `sa-spec`가 활성 `REQ-*` 순서로 자동 통합한 스냅샷입니다(폐기 요구사항 제외). 수동 편집 금지.",
+    summarySection: "현행 테이블 요약",
+    summaryHeaders: ["Table", "컬럼 수", "변경 출처 (REQ-*)", "최종 수정"],
+    detailSection: "최신 컬럼 정의 (As-Is Snapshot)",
+    colHeaders: ["컬럼", "타입", "Nullable", "제약", "설명", "출처"],
+    sourceLabel: "변경 출처",
+    noColumns: "(컬럼 상세 표 미작성, 테이블 선언만 존재)",
+    none: "(정의된 활성 테이블 없음)"
+  }
+};
+
+function buildMasterSchemaMarkdown(langCode, masterTables = []) {
+  const key = normalizeLangKey(langCode);
+  const c = MASTER_SCHEMA_COPY[key] || MASTER_SCHEMA_COPY["zh-tw"];
+  const tables = Array.isArray(masterTables) ? masterTables : [];
+
+  const summaryRows = tables.map((t) => [
+    `\`${t.table}\``,
+    String(t.columns.length),
+    t.sources.join(" → ") || "-",
+    t.lastUpdatedBy || "-"
+  ]);
+
+  const sections = [
+    `# ${c.title}`,
+    "",
+    c.subtitle,
+    "",
+    `## ${c.summarySection}`,
+    "",
+    renderMarkdownTable(c.summaryHeaders, summaryRows, c.none).trimEnd(),
+    "",
+    `## ${c.detailSection}`,
+    ""
+  ];
+
+  if (tables.length === 0) {
+    sections.push(c.none, "");
+  } else {
+    for (const t of tables) {
+      sections.push(`### \`${t.table}\``, "");
+      sections.push(`- ${c.sourceLabel}: ${t.sources.join(" → ") || "-"}`, "");
+      if (t.columns.length === 0) {
+        sections.push(c.noColumns, "");
+      } else {
+        const colRows = t.columns.map((col) => {
+          const origin =
+            col.updatedBy && col.updatedBy !== col.createdBy
+              ? `${col.createdBy} → ${col.updatedBy}`
+              : col.createdBy || "-";
+          return [
+            `\`${col.name}\``,
+            `\`${col.type || "-"}\``,
+            col.nullable || "-",
+            col.constraints || "-",
+            col.description || "-",
+            origin
+          ];
+        });
+        sections.push(renderMarkdownTable(c.colHeaders, colRows, c.noColumns).trimEnd(), "");
+      }
+    }
+  }
+
+  return `${sections.join("\n").trimEnd()}\n`;
+}
+
 module.exports = {
   SUPPORTED_LANGS,
   formatLocalDate,
@@ -1505,6 +1619,7 @@ module.exports = {
   splitIndexCells,
   parseIndexRows,
   buildIndexMarkdown,
+  buildMasterSchemaMarkdown,
   buildRefsMarkdown,
   extractDeprecationMeta,
   buildDeprecatedRefsMarkdown,

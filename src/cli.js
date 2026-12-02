@@ -20,6 +20,7 @@ const {
   splitIndexCells,
   parseIndexRows,
   buildIndexMarkdown,
+  buildMasterSchemaMarkdown,
   buildRefsMarkdown,
   extractDeprecationMeta,
   buildDeprecatedRefsMarkdown,
@@ -58,7 +59,8 @@ const {
   isReqDirName,
   buildImpactIndex,
   inspectOpenApiPathsAndRefs,
-  extractDbTables
+  extractDbTables,
+  buildMasterSchemaData
 } = require("./validator");
 const {
   buildRiskMap,
@@ -135,7 +137,7 @@ function main() {
         });
         return;
       case "rules":
-        runRules({ templatesDir, args: args.slice(1), fail });
+        runRules({ cwd, templatesDir, args: args.slice(1), fail });
         return;
       case "pdf":
         runPdf(args.slice(1));
@@ -208,6 +210,7 @@ function initProject(args = []) {
     writeGeneratedFileIfMissing("readme.md", buildWorkspaceReadmeMarkdown(langConfig.code)),
     writeGeneratedFileIfMissing(path.join("project", "index.md"), buildIndexMarkdown(langConfig.code)),
     writeGeneratedFileIfMissing(path.join("project", "refs.md"), buildRefsMarkdown(langConfig.code)),
+    writeGeneratedFileIfMissing(path.join("project", "master-schema.md"), buildMasterSchemaMarkdown(langConfig.code, [])),
     writeGeneratedFileIfMissing(
       path.join("project", "system-spec.md"),
       buildSystemSpecMarkdown(langConfig, version)
@@ -957,6 +960,9 @@ function finalizeReq(args) {
     if (isExistingFile(path.join(cwd, "project", "refs.md"))) {
       pathsToAdd.push("project/refs.md");
     }
+    if (isExistingFile(path.join(cwd, "project", "master-schema.md"))) {
+      pathsToAdd.push("project/master-schema.md");
+    }
     if (isExistingFile(path.join(cwd, "project", DEPRECATED_DIR_NAME, "index.md"))) {
       pathsToAdd.push(`project/${DEPRECATED_DIR_NAME}/index.md`);
     }
@@ -1058,6 +1064,7 @@ function finalizeReq(args) {
           const derivedFiles = new Set([
             "project/index.md",
             "project/refs.md",
+            "project/master-schema.md",
             "project/_deprecated/index.md",
             "project/_deprecated/refs.md",
             "project/mindmap.puml"
@@ -1067,6 +1074,9 @@ function finalizeReq(args) {
             spawnSync("git", ["add", "project/index.md"], { cwd, encoding: "utf8" });
             if (isExistingFile(path.join(cwd, "project", "refs.md"))) {
               spawnSync("git", ["add", "project/refs.md"], { cwd, encoding: "utf8" });
+            }
+            if (isExistingFile(path.join(cwd, "project", "master-schema.md"))) {
+              spawnSync("git", ["add", "project/master-schema.md"], { cwd, encoding: "utf8" });
             }
             const depIdxRel = `project/${DEPRECATED_DIR_NAME}/index.md`;
             if (conflictedFiles.includes(depIdxRel) || isExistingFile(path.join(cwd, depIdxRel))) {
@@ -1099,6 +1109,9 @@ function finalizeReq(args) {
             const derivedToCheck = ["project/index.md"];
             if (isExistingFile(path.join(cwd, "project", "refs.md"))) {
               derivedToCheck.push("project/refs.md");
+            }
+            if (isExistingFile(path.join(cwd, "project", "master-schema.md"))) {
+              derivedToCheck.push("project/master-schema.md");
             }
             const depIdxRel = `project/${DEPRECATED_DIR_NAME}/index.md`;
             if (isExistingFile(path.join(cwd, depIdxRel))) {
@@ -1352,7 +1365,7 @@ function reindexProject(options = {}) {
   const refsChanged = rebuildRefsFiles(langConfig.code, projectDir, deprecatedDir);
 
   if (!quiet) {
-    console.log(`sa-spec reindex: 已重新索引 ${rows.length} 個需求至 project/index.md 與 project/refs.md`);
+    console.log(`sa-spec reindex: 已重新索引 ${rows.length} 個需求至 project/index.md、project/refs.md 與 project/master-schema.md`);
   }
   return { count: rows.length, changed: prevContent !== nextContent || deprecatedChanged || refsChanged };
 }
@@ -1365,6 +1378,13 @@ function rebuildRefsFiles(langCode, projectDir, deprecatedDir) {
   const nextRefs = buildRefsMarkdown(langCode, riskMap);
   fs.writeFileSync(refsPath, nextRefs, "utf8");
   if (prevRefs !== nextRefs) changed = true;
+
+  const masterTables = buildMasterSchemaData(cwd);
+  const masterPath = path.join(projectDir, "master-schema.md");
+  const prevMaster = isExistingFile(masterPath) ? fs.readFileSync(masterPath, "utf8") : "";
+  const nextMaster = buildMasterSchemaMarkdown(langCode, masterTables);
+  fs.writeFileSync(masterPath, nextMaster, "utf8");
+  if (prevMaster !== nextMaster) changed = true;
 
   if (isExistingDir(deprecatedDir)) {
     const depItems = [];
@@ -2438,6 +2458,7 @@ function commitAndAutoMergeLifecycleBranch({ args, currentBranch, mainBranch, re
   const derivedFiles = new Set([
     "project/index.md",
     "project/refs.md",
+    "project/master-schema.md",
     `project/${DEPRECATED_DIR_NAME}/index.md`,
     `project/${DEPRECATED_DIR_NAME}/refs.md`,
     "project/mindmap.puml"
@@ -2493,6 +2514,9 @@ function commitAndAutoMergeLifecycleBranch({ args, currentBranch, mainBranch, re
         if (isExistingFile(path.join(cwd, "project", "refs.md"))) {
           spawnSync("git", ["add", "project/refs.md"], { cwd, encoding: "utf8" });
         }
+        if (isExistingFile(path.join(cwd, "project", "master-schema.md"))) {
+          spawnSync("git", ["add", "project/master-schema.md"], { cwd, encoding: "utf8" });
+        }
         const depIdxRel = `project/${DEPRECATED_DIR_NAME}/index.md`;
         if (isExistingFile(path.join(cwd, depIdxRel))) {
           spawnSync("git", ["add", depIdxRel], { cwd, encoding: "utf8" });
@@ -2523,6 +2547,9 @@ function commitAndAutoMergeLifecycleBranch({ args, currentBranch, mainBranch, re
       const derivedToCheck = ["project/index.md"];
       if (isExistingFile(path.join(cwd, "project", "refs.md"))) {
         derivedToCheck.push("project/refs.md");
+      }
+      if (isExistingFile(path.join(cwd, "project", "master-schema.md"))) {
+        derivedToCheck.push("project/master-schema.md");
       }
       const depIdxRel = `project/${DEPRECATED_DIR_NAME}/index.md`;
       if (isExistingFile(path.join(cwd, depIdxRel))) {
@@ -2747,7 +2774,8 @@ function deprecateReq(args = []) {
           path.posix.join("project", DEPRECATED_DIR_NAME, "index.md"),
           path.posix.join("project", DEPRECATED_DIR_NAME, "refs.md"),
           "project/index.md",
-          "project/refs.md"
+          "project/refs.md",
+          "project/master-schema.md"
         ];
         if (isExistingFile(mindmapPumlAbs)) toAdd.push("project/mindmap.puml");
         spawnSync("git", ["add", "-A", "--", ...toAdd], { cwd, encoding: "utf8" });
@@ -2869,7 +2897,8 @@ function restoreReq(args = []) {
           path.posix.join("project", DEPRECATED_DIR_NAME, "index.md"),
           path.posix.join("project", DEPRECATED_DIR_NAME, "refs.md"),
           "project/index.md",
-          "project/refs.md"
+          "project/refs.md",
+          "project/master-schema.md"
         ];
         if (isExistingFile(mindmapPumlAbs)) toAdd.push("project/mindmap.puml");
         spawnSync("git", ["add", "-A", "--", ...toAdd], { cwd, encoding: "utf8" });

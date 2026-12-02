@@ -60,6 +60,10 @@ sa-spec init
 
 ```text
 project/
+  index.md            # 現行需求清單索引
+  refs.md             # Table / API ↔ 功能雙向關聯對照表（自動維護）
+  master-schema.md    # 現行系統 DB Schema 最新欄位快照（As-Is Snapshot）
+  _deprecated/        # 已棄用需求備份（含獨立 index.md 與含日期／原因的 refs.md）
   REQ-001-login/
     srs.md
     uml/
@@ -69,6 +73,8 @@ project/
     handoff.md
     history.md
 ```
+
+> **專案級客製規則擴充（選用）**：若團隊需要加入內部命名、資安或錯誤碼規範，可在 `.sa-spec/rules/*.md` 新增規則檔（或與內建規則同名的補充檔），`sa-spec rules` 與 `sa-spec instructions` 會自動載入且不會被 `sa-spec upgrade` 移除。
 
 ## 設計理念
 

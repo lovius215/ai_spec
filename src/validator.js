@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { extractSpecVersion, extractStatusFromContent, parseIndexRows } = require("./i18n");
+const { extractSpecVersion, extractStatusFromContent, parseIndexRows, splitIndexCells } = require("./i18n");
 const { detectPdfEnvironment } = require("./pdf");
 
 const DEPRECATED_DIR_NAME = "_deprecated";
@@ -796,6 +796,276 @@ function extractDbTables(dbText) {
   return Array.from(tables).sort();
 }
 
+function normalizeApiEndpoint(endpoint) {
+  const raw = String(endpoint || "").trim();
+  if (!raw) return "";
+  const m = raw.match(/^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|TRACE)\s+(.+)$/i);
+  const method = m ? m[1].toUpperCase() : "";
+  let p = (m ? m[2] : raw).trim().replace(/\/+/g, "/");
+  if (p.length > 1 && p.endsWith("/")) {
+    p = p.slice(0, -1);
+  }
+  p = p
+    .split("/")
+    .map((seg) => {
+      if (/^\{[^}]+\}$/.test(seg) || /^:[a-zA-Z_][a-zA-Z0-9_]*$/.test(seg)) {
+        return "{*}";
+      }
+      return seg;
+    })
+    .join("/");
+  return method ? `${method} ${p}` : p;
+}
+
+function extractDbTableSchemas(dbText) {
+  const tableList = extractDbTables(dbText);
+  const tablesMap = new Map();
+  const ensureTable = (name) => {
+    const key = name.toLowerCase();
+    if (!tablesMap.has(key)) {
+      tablesMap.set(key, { table: name, colOrder: [], cols: new Map() });
+    }
+    return tablesMap.get(key);
+  };
+  for (const tbl of tableList) {
+    ensureTable(tbl);
+  }
+
+  const lines = String(dbText || "").split(/\r?\n/);
+  const ignoreHeadings = new Set([
+    "overview", "summary", "schema", "database", "db", "tables", "index", "indexes",
+    "constraints", "notes", "migrations", "migration", "changelog",
+    "總覽", "摘要", "資料庫", "資料表", "資料表設計", "索引", "約束", "關聯", "備註", "待確認",
+    "总览", "数据库", "数据表", "概要", "テーブル", "データベース", "개요", "데이터베이스", "테이블"
+  ]);
+  const placeholderValRe = /^(?:-|無|无|none|n\/a|待補充|待补充|tbd|未定|미정)[。.]?$/i;
+  const nonColHeaderRe = /^(?:約束|约束|制約|제약|constraint|constraints|索引|index|indexes|外鍵|外键|fk|版本|version|項目|item)$/i;
+  const sqlClauseRe = /^(?:PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CONSTRAINT|INDEX|KEY|CHECK)\b/i;
+
+  const upsertCol = (entry, col) => {
+    const name = String(col.name || "").replace(/^[`"']+|[`"']+$/g, "").trim();
+    if (!name || placeholderValRe.test(name) || /[\s/()=]/.test(name)) return;
+    const key = name.toLowerCase();
+    const prev = entry.cols.get(key);
+    const cleanVal = (v) => {
+      const s = String(v || "").replace(/^`|`$/g, "").trim();
+      return s && !/^(?:待補充|待补充|tbd|未定|미정)[。.]?$/i.test(s) ? s : "";
+    };
+    const nextType = cleanVal(col.type);
+    const nextNullable = cleanVal(col.nullable);
+    const nextConstraints = cleanVal(col.constraints);
+    const nextDesc = cleanVal(col.description);
+    if (!prev) {
+      entry.colOrder.push(key);
+      entry.cols.set(key, {
+        name,
+        type: nextType || "-",
+        nullable: nextNullable || "-",
+        constraints: nextConstraints || "-",
+        description: nextDesc || "-"
+      });
+    } else {
+      if (nextType && nextType !== "-") prev.type = nextType;
+      if (nextNullable && nextNullable !== "-") prev.nullable = nextNullable;
+      if (nextConstraints && nextConstraints !== "-") prev.constraints = nextConstraints;
+      if (nextDesc && nextDesc !== "-") prev.description = nextDesc;
+    }
+  };
+
+  let currentTable = null;
+  let inCreateBlock = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+
+    if (inCreateBlock && currentTable) {
+      if (/^\)\s*;?$/.test(trimmed) || /^\);/.test(trimmed)) {
+        inCreateBlock = false;
+        continue;
+      }
+      if (!trimmed || trimmed.startsWith("--")) continue;
+      if (sqlClauseRe.test(trimmed)) continue;
+      const sqlColMatch = trimmed.match(/^[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?\s+([a-zA-Z0-9_]+(?:\([^)]*\))?)(.*)$/);
+      if (sqlColMatch) {
+        const rest = sqlColMatch[3].replace(/,\s*$/, "").trim();
+        const isNotNull = /\bNOT\s+NULL\b/i.test(rest);
+        const nullable = isNotNull ? "NO" : /\bNULL\b/i.test(rest) ? "YES" : "-";
+        const constraints = rest.replace(/\b(?:NOT\s+)?NULL\b/gi, "").replace(/\s+/g, " ").trim() || "-";
+        upsertCol(currentTable, {
+          name: sqlColMatch[1],
+          type: sqlColMatch[2],
+          nullable,
+          constraints,
+          description: "-"
+        });
+      }
+      continue;
+    }
+
+    const createMatch = trimmed.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"']?([a-zA-Z_][a-zA-Z0-9_.]*)[`"']?\s*\(/i);
+    if (createMatch) {
+      currentTable = ensureTable(createMatch[1].replace(/^[^.]+\./, ""));
+      inCreateBlock = true;
+      continue;
+    }
+
+    const prefixMatch = trimmed.match(
+      /^#{2,3}\s+(?:\d+(?:\.\d+)*\.?\s+)?(?:Table|資料表|数据表|テーブル|테이블)\s*[：:]\s*[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?/i
+    );
+    if (prefixMatch && !ignoreHeadings.has(prefixMatch[1].toLowerCase())) {
+      currentTable = ensureTable(prefixMatch[1]);
+      continue;
+    }
+
+    const backtickMatch = trimmed.match(
+      /^#{2,3}\s+(?:\d+(?:\.\d+)*\.?\s+)?`([a-zA-Z_][a-zA-Z0-9_]*)`(?:\s|$|[（(：:\-—–])/
+    );
+    if (backtickMatch && !ignoreHeadings.has(backtickMatch[1].toLowerCase())) {
+      currentTable = ensureTable(backtickMatch[1]);
+      continue;
+    }
+
+    const bareMatch = trimmed.match(
+      /^#{2,3}\s+(?:\d+(?:\.\d+)*\.?\s+)?([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*(?:$|[（(]|[-—–]\s)|\s+[^\x00-\x7F])/
+    );
+    if (bareMatch && !ignoreHeadings.has(bareMatch[1].toLowerCase())) {
+      currentTable = ensureTable(bareMatch[1]);
+      continue;
+    }
+
+    if (/^#{1,2}\s+/.test(trimmed)) {
+      currentTable = null;
+      continue;
+    }
+
+    // Parse Markdown column definition table under currentTable
+    if (
+      currentTable &&
+      trimmed.startsWith("|") &&
+      i + 1 < lines.length &&
+      /^\|(?:\s*:?-{2,}:?\s*\|)+\s*$/.test(lines[i + 1].trim())
+    ) {
+      const headers = splitIndexCells(trimmed);
+      if (headers.length >= 2 && !nonColHeaderRe.test(headers[0].trim())) {
+        const lowerHeaders = headers.map((h) => h.toLowerCase());
+        const findIdx = (re) => lowerHeaders.findIndex((h) => re.test(h));
+        const nameIdx = 0;
+        let typeIdx = findIdx(/型別|类型|型|타입|type/);
+        let nullIdx = findIdx(/nullable|null|可空|必填|null許容/);
+        let consIdx = findIdx(/約束|约束|制約|제약|constraint|key|鍵|键/);
+        let descIdx = findIdx(/說明|说明|説明|설명|description|備註|备注|note/);
+
+        if (typeIdx === -1 && headers.length >= 2) typeIdx = 1;
+        if (headers.length === 3 && descIdx === -1 && consIdx === -1 && nullIdx === -1) {
+          descIdx = 2;
+        } else if (headers.length === 4) {
+          if (consIdx === -1) consIdx = 2;
+          if (descIdx === -1) descIdx = 3;
+        } else if (headers.length >= 5) {
+          if (nullIdx === -1) nullIdx = 2;
+          if (consIdx === -1) consIdx = 3;
+          if (descIdx === -1) descIdx = 4;
+        }
+
+        i += 2;
+        while (i < lines.length && lines[i].trim().startsWith("|")) {
+          const row = splitIndexCells(lines[i].trim());
+          upsertCol(currentTable, {
+            name: row[nameIdx] || "",
+            type: typeIdx >= 0 ? row[typeIdx] || "" : "",
+            nullable: nullIdx >= 0 ? row[nullIdx] || "" : "",
+            constraints: consIdx >= 0 ? row[consIdx] || "" : "",
+            description: descIdx >= 0 ? row[descIdx] || "" : ""
+          });
+          i += 1;
+        }
+        i -= 1;
+      }
+    }
+  }
+
+  return Array.from(tablesMap.values()).map((entry) => ({
+    table: entry.table,
+    columns: entry.colOrder.map((k) => entry.cols.get(k))
+  }));
+}
+
+function buildMasterSchemaData(cwd) {
+  const projectDir = path.join(cwd, "project");
+  if (!isExistingDir(projectDir)) return [];
+
+  const entries = fs.readdirSync(projectDir, { withFileTypes: true }).filter((e) => e.isDirectory());
+  const reqEntries = entries
+    .filter((e) => isReqDirName(e.name))
+    .sort((a, b) => {
+      const na = parseInt((a.name.match(/^REQ-(\d+)/i) || ["0", "0"])[1], 10);
+      const nb = parseInt((b.name.match(/^REQ-(\d+)/i) || ["0", "0"])[1], 10);
+      return na - nb || a.name.localeCompare(b.name);
+    });
+  const draftEntries = entries
+    .filter((e) => isDraftSpecDir(path.join(projectDir, e.name), e.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const masterMap = new Map();
+  for (const entry of [...reqEntries, ...draftEntries]) {
+    const isDraft = !isReqDirName(entry.name);
+    const sourceId = isDraft
+      ? `draft:${entry.name}`
+      : normalizeReqIdKey(entry.name) || entry.name;
+    const dbPath = path.join(projectDir, entry.name, "db-schema.md");
+    if (!isExistingFile(dbPath)) continue;
+
+    const schemas = extractDbTableSchemas(fs.readFileSync(dbPath, "utf8"));
+    for (const tblSchema of schemas) {
+      const tKey = tblSchema.table.toLowerCase();
+      if (!masterMap.has(tKey)) {
+        masterMap.set(tKey, {
+          table: tblSchema.table,
+          sources: [],
+          lastUpdatedBy: sourceId,
+          colOrder: [],
+          cols: new Map()
+        });
+      }
+      const mTbl = masterMap.get(tKey);
+      if (!mTbl.sources.includes(sourceId)) mTbl.sources.push(sourceId);
+      mTbl.lastUpdatedBy = sourceId;
+
+      for (const col of tblSchema.columns) {
+        const cKey = col.name.toLowerCase();
+        const existing = mTbl.cols.get(cKey);
+        if (!existing) {
+          mTbl.colOrder.push(cKey);
+          mTbl.cols.set(cKey, {
+            name: col.name,
+            type: col.type || "-",
+            nullable: col.nullable || "-",
+            constraints: col.constraints || "-",
+            description: col.description || "-",
+            createdBy: sourceId,
+            updatedBy: sourceId
+          });
+        } else {
+          if (col.type && col.type !== "-") existing.type = col.type;
+          if (col.nullable && col.nullable !== "-") existing.nullable = col.nullable;
+          if (col.constraints && col.constraints !== "-") existing.constraints = col.constraints;
+          if (col.description && col.description !== "-") existing.description = col.description;
+          existing.updatedBy = sourceId;
+        }
+      }
+    }
+  }
+
+  return Array.from(masterMap.values())
+    .sort((a, b) => a.table.localeCompare(b.table))
+    .map((t) => ({
+      table: t.table,
+      sources: t.sources,
+      lastUpdatedBy: t.lastUpdatedBy,
+      columns: t.colOrder.map((k) => t.cols.get(k))
+    }));
+}
+
 function buildImpactIndex(cwd) {
   const projectDir = path.join(cwd, "project");
   if (!isExistingDir(projectDir)) {
@@ -808,6 +1078,8 @@ function buildImpactIndex(cwd) {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const apiMap = new Map();
+  const apiCanonical = new Map();
+  const apiVariants = new Map();
   const tableMap = new Map();
   const tableCanonical = new Map();
   const requirements = [];
@@ -829,8 +1101,12 @@ function buildImpactIndex(cwd) {
       : "";
 
     for (const api of apis) {
-      if (!apiMap.has(api)) apiMap.set(api, []);
-      apiMap.get(api).push(entry.name);
+      const normKey = normalizeApiEndpoint(api);
+      if (!apiCanonical.has(normKey)) apiCanonical.set(normKey, api);
+      if (!apiVariants.has(normKey)) apiVariants.set(normKey, new Set());
+      apiVariants.get(normKey).add(api);
+      if (!apiMap.has(normKey)) apiMap.set(normKey, []);
+      apiMap.get(normKey).push(entry.name);
     }
     for (const tbl of tables) {
       const tblKey = tbl.toLowerCase();
@@ -849,11 +1125,20 @@ function buildImpactIndex(cwd) {
   }
 
   const apiCollisions = Array.from(apiMap.entries())
-    .filter(([, dirs]) => dirs.length > 1)
-    .map(([endpoint, dirs]) => ({ endpoint, dirs }));
+    .map(([normKey, dirs]) => ({ normKey, dirs: Array.from(new Set(dirs)).sort() }))
+    .filter(({ dirs }) => dirs.length > 1)
+    .map(({ normKey, dirs }) => {
+      const variants = Array.from(apiVariants.get(normKey) || []).sort();
+      return {
+        endpoint: variants.length > 1 ? normKey : apiCanonical.get(normKey) || normKey,
+        ...(variants.length > 1 ? { variants } : {}),
+        dirs
+      };
+    });
   const tableCollisions = Array.from(tableMap.entries())
-    .filter(([, dirs]) => dirs.length > 1)
-    .map(([tableKey, dirs]) => ({ table: tableCanonical.get(tableKey) || tableKey, dirs }));
+    .map(([tableKey, dirs]) => ({ tableKey, dirs: Array.from(new Set(dirs)).sort() }))
+    .filter(({ dirs }) => dirs.length > 1)
+    .map(({ tableKey, dirs }) => ({ table: tableCanonical.get(tableKey) || tableKey, dirs }));
 
   return { requirements, apiCollisions, tableCollisions };
 }
@@ -1173,7 +1458,10 @@ module.exports = {
   validateSingleRequirementDir,
   validateRequirementsContent,
   inspectOpenApiPathsAndRefs,
+  normalizeApiEndpoint,
   extractDbTables,
+  extractDbTableSchemas,
+  buildMasterSchemaData,
   buildImpactIndex,
   runDoctor,
   runCheck

@@ -137,7 +137,7 @@ const STAGE_CONFIG = {
     recommendedTemplates: ["srs", "openapi", "db-schema", "handoff", "history", "uml-sequence", "uml-wireframe"],
     steps: [
       "先確認已同步主分支最新規格（如有 remote 先執行 git fetch），避免多人平行開發漏檢衝突。",
-      "優先檢視 project/refs.md（Table / API ↔ 功能雙向對照表）與下方「跨需求輕量影響索引 (impactIndex)」過濾出 API Paths、DB Tables 重疊或領域相關的 REQ-* 目錄，再讀取這些相關需求與 project/index.md、project/system-spec.md 進行語意衝突分析（避免無差別全量讀取；歷史棄用原因與日期可查閱 project/_deprecated/refs.md）。",
+      "優先檢視 project/refs.md（Table / API ↔ 功能雙向對照表）、project/master-schema.md（現行資料表欄位快照）與下方「跨需求輕量影響索引 (impactIndex)」過濾出 API Paths、DB Tables 重疊或領域相關的 REQ-* 目錄，再讀取這些相關需求與 project/index.md、project/system-spec.md 進行語意衝突分析（避免無差別全量讀取；歷史棄用原因與日期可查閱 project/_deprecated/refs.md）。",
       "若發現衝突：列出衝突需求編號與檔案、原因、影響範圍及最多 3 個待釐清問題，立即停止產出設計文件且不修改既有需求。",
       "若無衝突：以鎖定語言產出 SRS、uml/*.puml（每檔單一 @start...@end；涉及 UI 必產出 PlantUML Salt uml/wireframe.puml；純後端在 handoff.md 標註「無 UI 介面需求」）、OpenAPI YAML、DB Schema、Handoff 草稿、system-spec 更新建議與未修改其他需求聲明；此階段不可直接寫入 project/system-spec.md。",
       "若為棄用既有已定號需求：未定號草稿（project/<slug>/）不得進入 _deprecated/，應直接刪除草稿/分支；僅已定號 REQ-xxx 可透過 sa-spec deprecate --id REQ-xxx 移至 project/_deprecated/（ID 永久保留不重用），並於 handoff.md 自動/人工補齊「棄用與程式移除／遷移指引」（嚴禁 AI 自主執行 DROP TABLE / DROP COLUMN / TRUNCATE / DELETE，凡涉及資料表或欄位移除與資料刪除皆須交由人工介入審核與執行）。",
@@ -377,10 +377,68 @@ function listRuleEntries(templatesDir) {
         name,
         file: entry.name,
         path: relPath,
-        title: headingMatch ? headingMatch[1].trim() : name
+        title: headingMatch ? headingMatch[1].trim() : name,
+        source: "builtin"
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function listProjectRuleEntries(cwd) {
+  if (!cwd) return [];
+  const customRulesDir = path.join(cwd, ".sa-spec", "rules");
+  if (!isExistingDir(customRulesDir)) return [];
+  return fs
+    .readdirSync(customRulesDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".md"))
+    .map((entry) => {
+      const name = entry.name.replace(/\.md$/i, "");
+      const absPath = path.join(customRulesDir, entry.name);
+      const content = fs.readFileSync(absPath, "utf8");
+      const headingMatch = content.match(/^#\s+(.+)$/m);
+      return {
+        name,
+        file: entry.name,
+        path: `.sa-spec/rules/${entry.name}`,
+        absPath,
+        title: headingMatch ? headingMatch[1].trim() : name,
+        source: "project"
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function listMergedRuleEntries(cwd, templatesDir) {
+  const builtin = listRuleEntries(templatesDir);
+  const project = listProjectRuleEntries(cwd);
+  const byName = new Map(builtin.map((r) => [r.name.toLowerCase(), { ...r }]));
+  for (const pr of project) {
+    const key = pr.name.toLowerCase();
+    if (byName.has(key)) {
+      const existing = byName.get(key);
+      existing.source = "builtin+project";
+      existing.projectPath = pr.path;
+      existing.projectAbsPath = pr.absPath;
+      existing.projectTitle = pr.title;
+    } else {
+      byName.set(key, pr);
+    }
+  }
+  return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function readMergedRuleContent(entry, templatesDir) {
+  if (entry.source === "project") {
+    return fs.readFileSync(entry.absPath, "utf8").trim();
+  }
+  const builtinContent = readTemplateFile(templatesDir, entry.path).trim();
+  if (entry.source === "builtin+project" && entry.projectAbsPath && isExistingFile(entry.projectAbsPath)) {
+    const ext = fs.readFileSync(entry.projectAbsPath, "utf8").trim();
+    if (ext) {
+      return `${builtinContent}\n\n---\n\n### 專案擴充規則 (${entry.projectPath})\n\n${ext}`;
+    }
+  }
+  return builtinContent;
 }
 
 function listTemplateEntries(templatesDir) {
@@ -436,6 +494,7 @@ function collectWorkspaceContext(cwd, isSourceRepoFlag, packageVersion) {
   const gitInside = isGitWorkingTree(cwd);
   const hasSkills = !isSourceRepoFlag && isExistingDir(path.join(cwd, "skills"));
   const hasRules = !isSourceRepoFlag && isExistingDir(path.join(cwd, "rules"));
+  const customRules = listProjectRuleEntries(cwd).map((r) => r.name);
 
   return {
     cwd,
@@ -465,6 +524,7 @@ function collectWorkspaceContext(cwd, isSourceRepoFlag, packageVersion) {
       items: deprecated
     },
     drafts,
+    customRules,
     legacyFiles: {
       hasSkills,
       hasRules
@@ -499,7 +559,10 @@ function formatContextLines(context) {
           `- 已棄用備份數: ${context.deprecated.count} (${context.deprecated.items.map((r) => r.id).join(", ")})`
         ]
       : []),
-    `- 進行中草稿: ${context.drafts.length > 0 ? context.drafts.join(", ") : "無"}`
+    `- 進行中草稿: ${context.drafts.length > 0 ? context.drafts.join(", ") : "無"}`,
+    ...(context.customRules && context.customRules.length > 0
+      ? [`- 專案自訂規則 (.sa-spec/rules/): ${context.customRules.join(", ")}`]
+      : [])
   ];
   if (context.legacyFiles.hasSkills || context.legacyFiles.hasRules) {
     lines.push("- 注意: 偵測到舊版 skills/ 或 rules/ 目錄，建議執行 `sa-spec upgrade` 移除並改用套件內建規範。");
@@ -576,12 +639,25 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
     context.language.code !== "zh-TW"
       ? `IMPORTANT: This project's locked language is ${context.language.label}. Write ALL generated specification artifacts (srs.md, uml/*.puml, openapi.yaml, db-schema.md, handoff.md, history.md) 100% in ${context.language.label}, keeping only standard technical terms (REST API, Webhook, JWT, OAuth 2.0, Payload, Idempotency, Redis, etc.) in English. Do NOT leak Traditional Chinese phrasing from the reference guide below into output documents.`
       : "";
+  const mergedRulesMap = new Map(listMergedRuleEntries(cwd, templatesDir).map((r) => [r.name.toLowerCase(), r]));
   const includedRules = withRules
-    ? stage.recommendedRules.map((ruleName) => ({
-        name: ruleName,
-        content: readTemplateFile(templatesDir, path.join("rules", `${ruleName}.md`)).trim()
-      }))
+    ? stage.recommendedRules.map((ruleName) => {
+        const merged = mergedRulesMap.get(ruleName.toLowerCase());
+        return {
+          name: ruleName,
+          source: merged ? merged.source : "builtin",
+          content: merged
+            ? readMergedRuleContent(merged, templatesDir)
+            : readTemplateFile(templatesDir, path.join("rules", `${ruleName}.md`)).trim()
+        };
+      })
     : [];
+  const projectRules = listProjectRuleEntries(cwd).map((pr) => ({
+    name: pr.name,
+    path: pr.path,
+    title: pr.title,
+    content: fs.readFileSync(pr.absPath, "utf8").trim()
+  }));
 
   const impactIndex = stage.stage === "analyze" ? buildImpactIndex(cwd) : null;
   const riskMap =
@@ -599,6 +675,7 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
       context,
       ...(impactIndex ? { impactIndex } : {}),
       ...(riskMap ? { riskMap } : {}),
+      ...(projectRules.length > 0 ? { projectRules } : {}),
       executionProtocol: EXECUTION_PROTOCOL,
       ...(languageDirective ? { languageDirective } : {}),
       steps: stage.steps,
@@ -686,16 +763,23 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
     }
   }
 
+  if (projectRules.length > 0) {
+    sections.push("", "## 專案級客製規則 (.sa-spec/rules/)");
+    for (const pr of projectRules) {
+      sections.push("", `<!-- project-rule: ${pr.name} (${pr.path}) -->`, pr.content);
+    }
+  }
+
   console.log(sections.join("\n"));
 }
 
-function runRules({ templatesDir, args = [], fail }) {
+function runRules({ cwd = null, templatesDir, args = [], fail }) {
   const asJson = args.includes("--json");
   const listOnly = args.includes("--list");
   const showAll = args.includes("--all");
   const positional = getPositionalArgs(args);
   const target = positional[0];
-  const entries = listRuleEntries(templatesDir);
+  const entries = listMergedRuleEntries(cwd, templatesDir);
 
   if (listOnly || (!target && !showAll)) {
     if (asJson) {
@@ -705,9 +789,12 @@ function runRules({ templatesDir, args = [], fail }) {
     const lines = [
       "# sa-spec rules",
       "",
-      ...entries.map((entry) => `- \`${entry.name}\`: ${entry.title}`),
+      ...entries.map((entry) => {
+        const badge = entry.source === "builtin" ? "" : ` [${entry.source}]`;
+        return `- \`${entry.name}\`${badge}: ${entry.title}`;
+      }),
       "",
-      "使用方式: `sa-spec rules <name>`、`sa-spec rules all` 或 `sa-spec rules --json`"
+      "使用方式: `sa-spec rules <name>`、`sa-spec rules all` 或 `sa-spec rules --json`（支援 .sa-spec/rules/*.md 專案客製擴充）"
     ];
     console.log(lines.join("\n"));
     return;
@@ -716,14 +803,14 @@ function runRules({ templatesDir, args = [], fail }) {
   if (showAll || target.toLowerCase() === "all") {
     const detailed = entries.map((entry) => ({
       ...entry,
-      content: readTemplateFile(templatesDir, entry.path).trim()
+      content: readMergedRuleContent(entry, templatesDir)
     }));
     if (asJson) {
       console.log(JSON.stringify({ rules: detailed }, null, 2));
       return;
     }
     const output = detailed
-      .map((item) => `<!-- rule: ${item.name} (${item.file}) -->\n\n${item.content}`)
+      .map((item) => `<!-- rule: ${item.name} (${item.file}, source=${item.source}) -->\n\n${item.content}`)
       .join("\n\n---\n\n");
     console.log(output);
     return;
@@ -736,7 +823,7 @@ function runRules({ templatesDir, args = [], fail }) {
     return;
   }
 
-  const content = readTemplateFile(templatesDir, matched.path).trim();
+  const content = readMergedRuleContent(matched, templatesDir);
   if (asJson) {
     console.log(JSON.stringify({ ...matched, content }, null, 2));
     return;
