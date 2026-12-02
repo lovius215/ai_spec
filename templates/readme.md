@@ -9,8 +9,9 @@
 
 ## 常用指令
 
-- `sa-spec instructions <init|propose|analyze|commit|pdf>`：讀取對應階段流程與完整分析規範
+- `sa-spec instructions <init|propose|analyze|commit|pdf|map>`：讀取對應階段流程與完整分析規範
 - `sa-spec rules [name|all]`：查詢內建補充規則
 - `sa-spec templates [name] [--lang <code>]`：讀取內建規格範本
 - `sa-spec check`：檢查專案結構、規範版本、需求交付物完整性與重複序號
+- `sa-spec map [--focus <target>] [--puml] [--html]`：檢視全專案關聯與 1-hop / 2-hop 風險心智圖
 - `sa-spec pdf <REQ-001|file.md>`：匯出規格書 PDF

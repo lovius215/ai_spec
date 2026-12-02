@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const { extractStatusFromContent, extractSrsMetadata } = require("./i18n");
+const { detectProjectLanguage, normalizeLangKey, extractStatusFromContent, extractSrsMetadata } = require("./i18n");
 const {
   isExistingDir,
   isExistingFile,
@@ -52,6 +52,28 @@ const SENSITIVE_DOMAIN_RULES = [
 const EXTERNAL_INTEGRATION_RE =
   /\b(Webhook|OAuth\s*2\.0|OAuth|JWT|SMTP|SMS|OTP|Stripe|LinePay|PayPal|Redis|Kafka|RabbitMQ|Elasticsearch|S3|GCS|Firebase|Twilio|SendGrid|GraphQL|gRPC)\b/gi;
 
+const NON_TABLE_FK_WORDS = new Set([
+  "id",
+  "key",
+  "null",
+  "none",
+  "cascade",
+  "restrict",
+  "set",
+  "bigint",
+  "int",
+  "integer",
+  "varchar",
+  "text",
+  "uuid",
+  "boolean",
+  "timestamp",
+  "timestamptz",
+  "date",
+  "fk",
+  "pk"
+]);
+
 function extractForeignKeys(dbText) {
   const fks = new Set();
   const text = String(dbText || "");
@@ -65,8 +87,33 @@ function extractForeignKeys(dbText) {
     // Markdown FK notes: "FK -> users.id", "FK: users(id)", "外鍵：users.id"
     for (const m of line.matchAll(/(?:\bFK\b|Foreign\s+Key|外鍵|外键)\s*(?:[:：]|->|→)\s*[`"']?([a-zA-Z_][a-zA-Z0-9_]*)(?:\.[a-zA-Z0-9_]+|\([^)]*\))?[`"']?/gi)) {
       const tbl = m[1];
-      if (!/^(?:id|key|null|none|cascade|restrict|set)$/i.test(tbl)) {
+      if (!NON_TABLE_FK_WORDS.has(tbl.toLowerCase())) {
         fks.add(tbl);
+      }
+    }
+    // Markdown constraint table row: e.g. "| FK | fk_orders_user | user_id | 參照 users.id |"
+    if (line.startsWith("|")) {
+      const cells = line
+        .replace(/^\|/, "")
+        .replace(/\|$/, "")
+        .split("|")
+        .map((c) => c.trim());
+      if (cells.some((c) => /^(?:FK|Foreign\s*Key|外鍵|外键)$/i.test(c))) {
+        for (const cell of cells) {
+          if (/^(?:FK|Foreign\s*Key|外鍵|外键)$/i.test(cell)) continue;
+          for (const m of cell.matchAll(/[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?\s*(?:\.[a-zA-Z0-9_]+|\([^)]*\))/g)) {
+            const tbl = m[1];
+            if (!NON_TABLE_FK_WORDS.has(tbl.toLowerCase())) {
+              fks.add(tbl);
+            }
+          }
+          for (const m of cell.matchAll(/(?:參照|参照|参考|참조|ref(?:erences?)?)\s+[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?/gi)) {
+            const tbl = m[1];
+            if (!NON_TABLE_FK_WORDS.has(tbl.toLowerCase())) {
+              fks.add(tbl);
+            }
+          }
+        }
       }
     }
   }
@@ -156,10 +203,12 @@ function riskBadgeText(level) {
 
 function buildRiskMap(cwd) {
   const projectName = extractProjectName(cwd);
+  const langConfig = detectProjectLanguage(cwd);
   const projectDir = path.join(cwd, "project");
   if (!isExistingDir(projectDir)) {
     return {
       projectName,
+      lang: langConfig.code,
       summary: {
         totalRequirements: 0,
         draftCount: 0,
@@ -184,6 +233,7 @@ function buildRiskMap(cwd) {
 
   const apiOwners = new Map();
   const tableOwners = new Map();
+  const tableCanonical = new Map();
   const reqIdToDir = new Map();
   const rawReqs = [];
 
@@ -221,7 +271,8 @@ function buildRiskMap(cwd) {
 
     const apis = openapiText ? inspectOpenApiPathsAndRefs(openapiText).endpoints : [];
     const tables = dbText ? extractDbTables(dbText) : [];
-    const foreignKeys = extractForeignKeys(dbText).filter((fk) => !tables.includes(fk));
+    const selfTableLowers = new Set(tables.map((t) => t.toLowerCase()));
+    const foreignKeys = extractForeignKeys(dbText).filter((fk) => !selfTableLowers.has(fk.toLowerCase()));
     const reqRefs = extractReqReferences([srsText, handoffText, dbText], isDraft ? null : reqId);
     const roles = extractRoles(srsText, pumlTexts);
     const externals = extractExternals([srsText, handoffText, openapiText]);
@@ -243,8 +294,10 @@ function buildRiskMap(cwd) {
       apiOwners.get(api).push(entry.name);
     }
     for (const tbl of tables) {
-      if (!tableOwners.has(tbl)) tableOwners.set(tbl, []);
-      tableOwners.get(tbl).push(entry.name);
+      const tblKey = tbl.toLowerCase();
+      if (!tableCanonical.has(tblKey)) tableCanonical.set(tblKey, tbl);
+      if (!tableOwners.has(tblKey)) tableOwners.set(tblKey, []);
+      tableOwners.get(tblKey).push(entry.name);
     }
 
     rawReqs.push({
@@ -301,15 +354,16 @@ function buildRiskMap(cwd) {
 
   // 2. Shared DB Table edges
   const sharedTables = [];
-  for (const [table, dirs] of tableOwners.entries()) {
+  for (const [tableKey, dirs] of tableOwners.entries()) {
     const uniqueDirs = Array.from(new Set(dirs)).sort();
     if (uniqueDirs.length > 1) {
+      const displayTable = tableCanonical.get(tableKey) || tableKey;
       const hasApproved = uniqueDirs.some((d) => reqByDir.get(d)?.isApproved);
       const severity = uniqueDirs.length >= 3 || hasApproved ? "HIGH" : "MEDIUM";
-      sharedTables.push({ table, dirs: uniqueDirs, severity });
+      sharedTables.push({ table: displayTable, dirs: uniqueDirs, severity });
       for (let i = 0; i < uniqueDirs.length; i++) {
         for (let j = i + 1; j < uniqueDirs.length; j++) {
-          addEdge(uniqueDirs[i], uniqueDirs[j], "shared_table", table, severity);
+          addEdge(uniqueDirs[i], uniqueDirs[j], "shared_table", displayTable, severity);
         }
       }
     }
@@ -319,10 +373,12 @@ function buildRiskMap(cwd) {
   // 3. Cross-requirement Foreign Key edges
   for (const req of rawReqs) {
     for (const fkTable of req.foreignKeys) {
-      const targetDirs = tableOwners.get(fkTable) || [];
+      const fkKey = fkTable.toLowerCase();
+      const targetDirs = tableOwners.get(fkKey) || [];
+      const canonicalFk = tableCanonical.get(fkKey) || fkTable;
       for (const targetDir of targetDirs) {
         if (targetDir !== req.dir) {
-          addEdge(req.dir, targetDir, "foreign_key", `FK -> ${fkTable}`, "MEDIUM");
+          addEdge(req.dir, targetDir, "foreign_key", `FK -> ${canonicalFk}`, "MEDIUM");
         }
       }
     }
@@ -440,6 +496,7 @@ function buildRiskMap(cwd) {
 
   return {
     projectName,
+    lang: langConfig.code,
     summary,
     requirements,
     edges,
@@ -520,12 +577,16 @@ function queryFocusBlastRadius(riskMap, rawTarget) {
         ...(hasApproved ? ["包含已審核需求，變更欄位或約束屬高風險異動"] : []),
         ...(indirectAffected.length > 0 ? [`間接波及 ${indirectAffected.length} 個相鄰需求`] : [])
       ];
+      const canonicalLower = canonicalTable.toLowerCase();
       return {
         targetType: "table",
         target: canonicalTable,
         directAffected: directDirs,
         indirectAffected,
-        edges: riskMap.edges.filter((e) => e.via === canonicalTable || e.via === `FK -> ${canonicalTable}`),
+        edges: riskMap.edges.filter((e) => {
+          const viaLower = String(e.via || "").toLowerCase();
+          return viaLower === canonicalLower || viaLower === `fk -> ${canonicalLower}`;
+        }),
         riskLevel: classifyRiskLevel(score),
         riskScore: score,
         riskReasons: reasons
@@ -661,12 +722,220 @@ function sanitizeMindmapLabel(text) {
     .trim();
 }
 
+const MAP_UI_COPY = {
+  "zh-tw": {
+    htmlLang: "zh-TW",
+    mapSubtitle: "關聯與風險心智圖",
+    htmlTitleSuffix: "需求關聯與風險心智圖",
+    directNeighbor: "直接關聯",
+    indirectHop: "2-hop 波及",
+    riskLabel: "風險",
+    dbHotspots: "核心共享資料表 (DB Hotspots)",
+    apiHotspots: "共享 API 端點 (API Hotspots)",
+    searchPlaceholder: "搜尋 REQ 編號、資料表、API 或角色...",
+    filterAll: "全部",
+    filterHigh: "🔴 高風險",
+    filterMed: "🟡 中風險",
+    filterLow: "🟢 低風險",
+    resetBtn: "重設視角",
+    legendHigh: "高風險需求",
+    legendMed: "中風險需求",
+    legendLow: "低風險需求",
+    legendHub: "共享 DB / API 熱點",
+    legendHint: "實線 = 直接關聯 (1-hop) ｜ 點擊節點高亮爆炸半徑",
+    kpiTotal: "需求總數",
+    kpiHigh: "🔴 高風險",
+    kpiMed: "🟡 中風險",
+    kpiLow: "🟢 低風險",
+    kpiSharedApi: "共享 API",
+    overviewTitle: "專案風險總覽",
+    overviewEmpty: "點擊左側任一需求、共享資料表或 API 節點，即可檢視 1-hop 直接影響、2-hop 連鎖爆炸半徑與風險原因。",
+    hotspotsHeading: "🔥 核心共享熱點",
+    allReqsHeading: "所有需求清單（依風險排序）",
+    riskReasonsHeading: "風險原因",
+    noRiskMsg: "無明顯跨需求風險",
+    directHeading: "直接影響 (1-hop)",
+    indirectHeading: "連鎖波及 (2-hop)",
+    noneLabel: "無",
+    apiHeading: "API 端點",
+    dbHeading: "DB 資料表",
+    rolesHeading: "角色與外部整合",
+    sharedHubBadge: "共享熱點",
+    hubReqsHeading: "直接相依需求"
+  },
+  en: {
+    htmlLang: "en",
+    mapSubtitle: "Dependency & Risk Mindmap",
+    htmlTitleSuffix: "Dependency & Risk Map",
+    directNeighbor: "Direct Links",
+    indirectHop: "2-hop Impact",
+    riskLabel: "Risk",
+    dbHotspots: "Shared DB Tables (DB Hotspots)",
+    apiHotspots: "Shared API Endpoints (API Hotspots)",
+    searchPlaceholder: "Search REQ ID, table, API, or role...",
+    filterAll: "All",
+    filterHigh: "🔴 HIGH",
+    filterMed: "🟡 MEDIUM",
+    filterLow: "🟢 LOW",
+    resetBtn: "Reset View",
+    legendHigh: "High Risk REQ",
+    legendMed: "Medium Risk REQ",
+    legendLow: "Low Risk REQ",
+    legendHub: "Shared DB / API Hotspot",
+    legendHint: "Solid = Direct (1-hop) | Click node to highlight blast radius",
+    kpiTotal: "Total REQs",
+    kpiHigh: "🔴 High",
+    kpiMed: "🟡 Medium",
+    kpiLow: "🟢 Low",
+    kpiSharedApi: "Shared API",
+    overviewTitle: "Project Risk Overview",
+    overviewEmpty: "Click any requirement, shared table, or API node to inspect its 1-hop dependencies, 2-hop blast radius, and risk reasons.",
+    hotspotsHeading: "🔥 Core Shared Hotspots",
+    allReqsHeading: "All Requirements (by Risk Score)",
+    riskReasonsHeading: "Risk Reasons",
+    noRiskMsg: "No significant cross-requirement risk",
+    directHeading: "Direct Impact (1-hop)",
+    indirectHeading: "Indirect Impact (2-hop)",
+    noneLabel: "None",
+    apiHeading: "API Endpoints",
+    dbHeading: "DB Tables",
+    rolesHeading: "Roles & Integrations",
+    sharedHubBadge: "Shared Hotspot",
+    hubReqsHeading: "Dependent Requirements"
+  },
+  "zh-cn": {
+    htmlLang: "zh-CN",
+    mapSubtitle: "关联与风险思维导图",
+    htmlTitleSuffix: "需求关联与风险图谱",
+    directNeighbor: "直接关联",
+    indirectHop: "2-hop 波及",
+    riskLabel: "风险",
+    dbHotspots: "核心共享数据表 (DB Hotspots)",
+    apiHotspots: "共享 API 端点 (API Hotspots)",
+    searchPlaceholder: "搜索 REQ 编号、数据表、API 或角色...",
+    filterAll: "全部",
+    filterHigh: "🔴 高风险",
+    filterMed: "🟡 中风险",
+    filterLow: "🟢 低风险",
+    resetBtn: "重置视角",
+    legendHigh: "高风险需求",
+    legendMed: "中风险需求",
+    legendLow: "低风险需求",
+    legendHub: "共享 DB / API 热点",
+    legendHint: "实线 = 直接关联 (1-hop) ｜ 点击节点高亮爆炸半径",
+    kpiTotal: "需求总数",
+    kpiHigh: "🔴 高风险",
+    kpiMed: "🟡 中风险",
+    kpiLow: "🟢 低风险",
+    kpiSharedApi: "共享 API",
+    overviewTitle: "项目风险总览",
+    overviewEmpty: "点击左侧任意需求、共享数据表或 API 节点，即可查看 1-hop 直接影响、2-hop 连锁爆炸半径与风险原因。",
+    hotspotsHeading: "🔥 核心共享热点",
+    allReqsHeading: "所有需求列表（按风险排序）",
+    riskReasonsHeading: "风险原因",
+    noRiskMsg: "无明显跨需求风险",
+    directHeading: "直接影响 (1-hop)",
+    indirectHeading: "连锁波及 (2-hop)",
+    noneLabel: "无",
+    apiHeading: "API 端点",
+    dbHeading: "DB 数据表",
+    rolesHeading: "角色与外部集成",
+    sharedHubBadge: "共享热点",
+    hubReqsHeading: "直接依赖需求"
+  },
+  ja: {
+    htmlLang: "ja",
+    mapSubtitle: "関連・リスクマインドマップ",
+    htmlTitleSuffix: "要件関連・リスクマップ",
+    directNeighbor: "直接関連",
+    indirectHop: "2-hop 波及",
+    riskLabel: "リスク",
+    dbHotspots: "共有 DB テーブル (DB Hotspots)",
+    apiHotspots: "共有 API エンドポイント (API Hotspots)",
+    searchPlaceholder: "REQ 番号・テーブル・API・ロールを検索...",
+    filterAll: "すべて",
+    filterHigh: "🔴 高リスク",
+    filterMed: "🟡 中リスク",
+    filterLow: "🟢 低リスク",
+    resetBtn: "視点リセット",
+    legendHigh: "高リスク要件",
+    legendMed: "中リスク要件",
+    legendLow: "低リスク要件",
+    legendHub: "共有 DB / API ホットスポット",
+    legendHint: "実線 = 直接関連 (1-hop) ｜ ノードクリックで影響範囲を強調",
+    kpiTotal: "要件数",
+    kpiHigh: "🔴 高リスク",
+    kpiMed: "🟡 中リスク",
+    kpiLow: "🟢 低リスク",
+    kpiSharedApi: "共有 API",
+    overviewTitle: "プロジェクトリスク概要",
+    overviewEmpty: "左側の要件・共有テーブル・API ノードをクリックすると、1-hop 直接影響、2-hop 波及範囲、リスク理由を確認できます。",
+    hotspotsHeading: "🔥 共有ホットスポット",
+    allReqsHeading: "要件一覧（リスク順）",
+    riskReasonsHeading: "リスク理由",
+    noRiskMsg: "顕著な要件間リスクはありません",
+    directHeading: "直接影響 (1-hop)",
+    indirectHeading: "連鎖波及 (2-hop)",
+    noneLabel: "なし",
+    apiHeading: "API エンドポイント",
+    dbHeading: "DB テーブル",
+    rolesHeading: "ロール・外部連携",
+    sharedHubBadge: "共有ホットスポット",
+    hubReqsHeading: "直接依存要件"
+  },
+  ko: {
+    htmlLang: "ko",
+    mapSubtitle: "연관 및 리스크 마인드맵",
+    htmlTitleSuffix: "요구사항 연관 및 리스크 맵",
+    directNeighbor: "직접 연관",
+    indirectHop: "2-hop 파급",
+    riskLabel: "리스크",
+    dbHotspots: "핵심 공유 테이블 (DB Hotspots)",
+    apiHotspots: "공유 API 엔드포인트 (API Hotspots)",
+    searchPlaceholder: "REQ 번호, 테이블, API 또는 역할 검색...",
+    filterAll: "전체",
+    filterHigh: "🔴 고위험",
+    filterMed: "🟡 중위험",
+    filterLow: "🟢 저위험",
+    resetBtn: "뷰 초기화",
+    legendHigh: "고위험 요구사항",
+    legendMed: "중위험 요구사항",
+    legendLow: "저위험 요구사항",
+    legendHub: "공유 DB / API 핫스팟",
+    legendHint: "실선 = 직접 연관 (1-hop) ｜ 노드 클릭 시 폭발 반경 강조",
+    kpiTotal: "요구사항 수",
+    kpiHigh: "🔴 고위험",
+    kpiMed: "🟡 중위험",
+    kpiLow: "🟢 저위험",
+    kpiSharedApi: "공유 API",
+    overviewTitle: "프로젝트 리스크 요약",
+    overviewEmpty: "왼쪽의 요구사항, 공유 테이블 또는 API 노드를 클릭하면 1-hop 직접 영향, 2-hop 연쇄 파급 반경 및 리스크 원인을 확인할 수 있습니다.",
+    hotspotsHeading: "🔥 핵심 공유 핫스팟",
+    allReqsHeading: "전체 요구사항 목록 (리스크순)",
+    riskReasonsHeading: "리스크 원인",
+    noRiskMsg: "뚜렷한 요구사항 간 리스크 없음",
+    directHeading: "직접 영향 (1-hop)",
+    indirectHeading: "연쇄 파급 (2-hop)",
+    noneLabel: "없음",
+    apiHeading: "API 엔드포인트",
+    dbHeading: "DB 테이블",
+    rolesHeading: "역할 및 외부 연동",
+    sharedHubBadge: "공유 핫스팟",
+    hubReqsHeading: "직접 의존 요구사항"
+  }
+};
+
+function getMapUiCopy(langCode) {
+  return MAP_UI_COPY[normalizeLangKey(langCode)] || MAP_UI_COPY["zh-tw"];
+}
+
 function buildMindmapPlantUml(riskMap) {
+  const ui = getMapUiCopy(riskMap.lang);
   const colorMap = { HIGH: "#FEE2E2", MEDIUM: "#FEF3C7", LOW: "#DCFCE7" };
   const iconMap = { HIGH: "[HIGH]", MEDIUM: "[MED]", LOW: "[LOW]" };
   const lines = [
     "@startmindmap",
-    `title ${sanitizeMindmapLabel(riskMap.projectName)} - 關聯與風險心智圖`,
+    `title ${sanitizeMindmapLabel(riskMap.projectName)} - ${ui.mapSubtitle}`,
     "",
     `* ${sanitizeMindmapLabel(riskMap.projectName)} (${riskMap.summary.totalRequirements} REQs)`
   ];
@@ -675,7 +944,7 @@ function buildMindmapPlantUml(riskMap) {
   const sortedReqs = [...riskMap.requirements].sort((a, b) => b.riskScore - a.riskScore || a.dir.localeCompare(b.dir));
   for (const r of sortedReqs) {
     const bg = colorMap[r.riskLevel] || "#F3F4F6";
-    lines.push(`**${bg} ${iconMap[r.riskLevel]} ${sanitizeMindmapLabel(r.dir)} (${sanitizeMindmapLabel(r.title)}) [${sanitizeMindmapLabel(r.status)}]`);
+    lines.push(`**[${bg}] ${iconMap[r.riskLevel]} ${sanitizeMindmapLabel(r.dir)} (${sanitizeMindmapLabel(r.title)}) [${sanitizeMindmapLabel(r.status)}]`);
     if (r.apis.length > 0) {
       lines.push(`*** API: ${sanitizeMindmapLabel(r.apis.join(", "))}`);
     }
@@ -686,13 +955,13 @@ function buildMindmapPlantUml(riskMap) {
       lines.push(`*** FK -> ${sanitizeMindmapLabel(r.foreignKeys.join(", "))}`);
     }
     if (r.directNeighbors.length > 0) {
-      lines.push(`***[#FFE4E6] 直接關聯: ${sanitizeMindmapLabel(r.directNeighbors.join(", "))}`);
+      lines.push(`***[#FFE4E6] ${ui.directNeighbor}: ${sanitizeMindmapLabel(r.directNeighbors.join(", "))}`);
     }
     if (r.indirectNeighbors.length > 0) {
-      lines.push(`***[#FEF9C3] 2-hop 波及: ${sanitizeMindmapLabel(r.indirectNeighbors.map((n) => `${n.dir} via ${n.via}`).join(", "))}`);
+      lines.push(`***[#FEF9C3] ${ui.indirectHop}: ${sanitizeMindmapLabel(r.indirectNeighbors.map((n) => `${n.dir} via ${n.via}`).join(", "))}`);
     }
     if (r.riskReasons.length > 0) {
-      lines.push(`*** 風險 (${r.riskScore}): ${sanitizeMindmapLabel(r.riskReasons.slice(0, 3).join(" / "))}`);
+      lines.push(`*** ${ui.riskLabel} (${r.riskScore}): ${sanitizeMindmapLabel(r.riskReasons.slice(0, 3).join(" / "))}`);
     }
   }
 
@@ -701,20 +970,20 @@ function buildMindmapPlantUml(riskMap) {
     lines.push("");
     lines.push("left side");
     if (riskMap.sharedTables.length > 0) {
-      lines.push("**[#FEE2E2] 核心共享資料表 (DB Hotspots)");
+      lines.push(`**[#FEE2E2] ${ui.dbHotspots}`);
       for (const st of riskMap.sharedTables) {
         const bg = st.severity === "HIGH" ? "#FECACA" : "#FDE68A";
-        lines.push(`***${bg} ${sanitizeMindmapLabel(st.table)} (${st.dirs.length})`);
+        lines.push(`***[${bg}] ${sanitizeMindmapLabel(st.table)} (${st.dirs.length})`);
         for (const d of st.dirs) {
           lines.push(`**** ${sanitizeMindmapLabel(d)}`);
         }
       }
     }
     if (riskMap.sharedApis.length > 0) {
-      lines.push("**[#FEE2E2] 共享 API 端點 (API Hotspots)");
+      lines.push(`**[#FEE2E2] ${ui.apiHotspots}`);
       for (const sa of riskMap.sharedApis) {
         const bg = sa.severity === "HIGH" ? "#FECACA" : "#FDE68A";
-        lines.push(`***${bg} ${sanitizeMindmapLabel(sa.endpoint)} (${sa.dirs.length})`);
+        lines.push(`***[${bg}] ${sanitizeMindmapLabel(sa.endpoint)} (${sa.dirs.length})`);
         for (const d of sa.dirs) {
           lines.push(`**** ${sanitizeMindmapLabel(d)}`);
         }
@@ -727,11 +996,13 @@ function buildMindmapPlantUml(riskMap) {
 }
 
 function buildInteractiveRiskMapHtml(riskMap) {
+  const ui = getMapUiCopy(riskMap.lang);
   const safeDataJson = JSON.stringify(riskMap).replace(/<\//g, "<\\/");
-  const title = `${riskMap.projectName} — 需求關聯與風險心智圖`;
+  const safeUiJson = JSON.stringify(ui).replace(/<\//g, "<\\/");
+  const title = `${riskMap.projectName} — ${ui.htmlTitleSuffix}`;
 
   return `<!DOCTYPE html>
-<html lang="zh-TW">
+<html lang="${escapeHtmlForMap(ui.htmlLang)}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -792,28 +1063,29 @@ function buildInteractiveRiskMapHtml(riskMap) {
     <div class="kpis" id="kpis"></div>
   </header>
   <div class="toolbar">
-    <input id="search" type="search" placeholder="搜尋 REQ 編號、資料表、API 或角色..." />
-    <button class="btn active" data-filter="ALL">全部</button>
-    <button class="btn" data-filter="HIGH">🔴 高風險</button>
-    <button class="btn" data-filter="MEDIUM">🟡 中風險</button>
-    <button class="btn" data-filter="LOW">🟢 低風險</button>
-    <button class="btn" id="resetBtn">重設視角</button>
+    <input id="search" type="search" placeholder="${escapeHtmlForMap(ui.searchPlaceholder)}" />
+    <button class="btn active" data-filter="ALL">${escapeHtmlForMap(ui.filterAll)}</button>
+    <button class="btn" data-filter="HIGH">${escapeHtmlForMap(ui.filterHigh)}</button>
+    <button class="btn" data-filter="MEDIUM">${escapeHtmlForMap(ui.filterMed)}</button>
+    <button class="btn" data-filter="LOW">${escapeHtmlForMap(ui.filterLow)}</button>
+    <button class="btn" id="resetBtn">${escapeHtmlForMap(ui.resetBtn)}</button>
   </div>
   <main>
     <div id="canvas-wrap">
       <svg id="svg" viewBox="-640 -420 1280 840"></svg>
       <div class="legend">
-        <span><i class="dot" style="background:#ef4444"></i>高風險需求</span>
-        <span><i class="dot" style="background:#f59e0b"></i>中風險需求</span>
-        <span><i class="dot" style="background:#22c55e"></i>低風險需求</span>
-        <span><i class="dot" style="background:#a78bfa"></i>共享 DB / API 熱點</span>
-        <span>實線 = 直接關聯 (1-hop) ｜ 點擊節點高亮爆炸半徑</span>
+        <span><i class="dot" style="background:#ef4444"></i>${escapeHtmlForMap(ui.legendHigh)}</span>
+        <span><i class="dot" style="background:#f59e0b"></i>${escapeHtmlForMap(ui.legendMed)}</span>
+        <span><i class="dot" style="background:#22c55e"></i>${escapeHtmlForMap(ui.legendLow)}</span>
+        <span><i class="dot" style="background:#a78bfa"></i>${escapeHtmlForMap(ui.legendHub)}</span>
+        <span>${escapeHtmlForMap(ui.legendHint)}</span>
       </div>
     </div>
     <aside id="inspector"></aside>
   </main>
   <script>
     const DATA = ${safeDataJson};
+    const UI = ${safeUiJson};
     const svg = document.getElementById("svg");
     const inspector = document.getElementById("inspector");
     const kpis = document.getElementById("kpis");
@@ -828,11 +1100,11 @@ function buildInteractiveRiskMapHtml(riskMap) {
     // Render KPIs
     const s = DATA.summary;
     kpis.innerHTML = [
-      '<span class="kpi">需求總數 ' + s.totalRequirements + '</span>',
-      '<span class="kpi high">🔴 高風險 ' + s.highRiskCount + '</span>',
-      '<span class="kpi med">🟡 中風險 ' + s.mediumRiskCount + '</span>',
-      '<span class="kpi low">🟢 低風險 ' + s.lowRiskCount + '</span>',
-      '<span class="kpi">共享 API ' + s.sharedApiCount + ' / DB ' + s.sharedTableCount + '</span>'
+      '<span class="kpi">' + esc(UI.kpiTotal) + ' ' + s.totalRequirements + '</span>',
+      '<span class="kpi high">' + esc(UI.kpiHigh) + ' ' + s.highRiskCount + '</span>',
+      '<span class="kpi med">' + esc(UI.kpiMed) + ' ' + s.mediumRiskCount + '</span>',
+      '<span class="kpi low">' + esc(UI.kpiLow) + ' ' + s.lowRiskCount + '</span>',
+      '<span class="kpi">' + esc(UI.kpiSharedApi) + ' ' + s.sharedApiCount + ' / DB ' + s.sharedTableCount + '</span>'
     ].join("");
 
     // Build radial mind-map layout: Center Project -> Inner Ring Shared Hubs -> Outer Ring Requirements
@@ -961,15 +1233,15 @@ function buildInteractiveRiskMapHtml(riskMap) {
 
     function renderInspector() {
       if (!selectedId || selectedId === "__ROOT__") {
-        let html = '<h2>專案風險總覽</h2>';
-        html += '<p class="empty">點擊左側任一需求、共享資料表或 API 節點，即可檢視 1-hop 直接影響、2-hop 連鎖爆炸半徑與風險原因。</p>';
+        let html = '<h2>' + esc(UI.overviewTitle) + '</h2>';
+        html += '<p class="empty">' + esc(UI.overviewEmpty) + '</p>';
         if (DATA.sharedTables.length || DATA.sharedApis.length) {
-          html += '<div class="sec"><h3>🔥 核心共享熱點</h3>';
+          html += '<div class="sec"><h3>' + esc(UI.hotspotsHeading) + '</h3>';
           DATA.sharedTables.forEach((t) => { html += '<span class="chip hop1" data-jump="DB:' + esc(t.table) + '">DB: ' + esc(t.table) + ' (' + t.dirs.length + ')</span>'; });
           DATA.sharedApis.forEach((a) => { html += '<span class="chip hop1" data-jump="API:' + esc(a.endpoint) + '">' + esc(a.endpoint) + ' (' + a.dirs.length + ')</span>'; });
           html += '</div>';
         }
-        html += '<div class="sec"><h3>所有需求清單（依風險排序）</h3>';
+        html += '<div class="sec"><h3>' + esc(UI.allReqsHeading) + '</h3>';
         [...DATA.requirements].sort((a,b) => b.riskScore - a.riskScore).forEach((r) => {
           html += '<div style="margin-bottom:6px"><span class="badge ' + r.riskLevel + '">' + r.riskLevel + ' ' + r.riskScore + '</span><span class="chip" data-jump="' + esc(r.dir) + '">' + esc(r.dir) + '</span></div>';
         });
@@ -982,18 +1254,18 @@ function buildInteractiveRiskMapHtml(riskMap) {
           let html = '<h2>' + esc(r.dir) + '</h2>';
           html += '<div><span class="badge ' + r.riskLevel + '">' + r.riskLevel + ' (' + r.riskScore + '/100)</span><span class="badge HUB">' + esc(r.status) + '</span></div>';
           html += '<p style="margin:8px 0 0;font-size:13px;color:#cbd5e1">' + esc(r.title) + '</p>';
-          html += '<div class="sec"><h3>風險原因</h3>' + (r.riskReasons.length ? '<ul class="reasons">' + r.riskReasons.map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul>' : '<p class="empty">無明顯跨需求風險</p>') + '</div>';
-          html += '<div class="sec"><h3>直接影響 (1-hop)</h3>' + (r.directNeighbors.length ? r.directNeighbors.map((d) => '<span class="chip hop1" data-jump="' + esc(d) + '">' + esc(d) + '</span>').join("") : '<p class="empty">無</p>') + '</div>';
-          html += '<div class="sec"><h3>連鎖波及 (2-hop)</h3>' + (r.indirectNeighbors.length ? r.indirectNeighbors.map((x) => '<span class="chip hop2" data-jump="' + esc(x.dir) + '">' + esc(x.dir) + ' (via ' + esc(x.via) + ')</span>').join("") : '<p class="empty">無</p>') + '</div>';
-          html += '<div class="sec"><h3>API 端點</h3>' + (r.apis.length ? r.apis.map((a) => '<span class="chip">' + esc(a) + '</span>').join("") : '<p class="empty">無</p>') + '</div>';
-          html += '<div class="sec"><h3>DB 資料表</h3>' + (r.tables.length ? r.tables.map((t) => '<span class="chip">' + esc(t) + '</span>').join("") : '<p class="empty">無</p>') + (r.foreignKeys.length ? '<div style="margin-top:6px;font-size:12px;color:#fcd34d">FK → ' + esc(r.foreignKeys.join(", ")) + '</div>' : '') + '</div>';
+          html += '<div class="sec"><h3>' + esc(UI.riskReasonsHeading) + '</h3>' + (r.riskReasons.length ? '<ul class="reasons">' + r.riskReasons.map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul>' : '<p class="empty">' + esc(UI.noRiskMsg) + '</p>') + '</div>';
+          html += '<div class="sec"><h3>' + esc(UI.directHeading) + '</h3>' + (r.directNeighbors.length ? r.directNeighbors.map((d) => '<span class="chip hop1" data-jump="' + esc(d) + '">' + esc(d) + '</span>').join("") : '<p class="empty">' + esc(UI.noneLabel) + '</p>') + '</div>';
+          html += '<div class="sec"><h3>' + esc(UI.indirectHeading) + '</h3>' + (r.indirectNeighbors.length ? r.indirectNeighbors.map((x) => '<span class="chip hop2" data-jump="' + esc(x.dir) + '">' + esc(x.dir) + ' (via ' + esc(x.via) + ')</span>').join("") : '<p class="empty">' + esc(UI.noneLabel) + '</p>') + '</div>';
+          html += '<div class="sec"><h3>' + esc(UI.apiHeading) + '</h3>' + (r.apis.length ? r.apis.map((a) => '<span class="chip">' + esc(a) + '</span>').join("") : '<p class="empty">' + esc(UI.noneLabel) + '</p>') + '</div>';
+          html += '<div class="sec"><h3>' + esc(UI.dbHeading) + '</h3>' + (r.tables.length ? r.tables.map((t) => '<span class="chip">' + esc(t) + '</span>').join("") : '<p class="empty">' + esc(UI.noneLabel) + '</p>') + (r.foreignKeys.length ? '<div style="margin-top:6px;font-size:12px;color:#fcd34d">FK → ' + esc(r.foreignKeys.join(", ")) + '</div>' : '') + '</div>';
           if (r.roles.length || r.externals.length) {
-            html += '<div class="sec"><h3>角色與外部整合</h3>' + [...r.roles.map((x) => '<span class="chip">👤 ' + esc(x) + '</span>'), ...r.externals.map((x) => '<span class="chip">🔌 ' + esc(x) + '</span>')].join("") + '</div>';
+            html += '<div class="sec"><h3>' + esc(UI.rolesHeading) + '</h3>' + [...r.roles.map((x) => '<span class="chip">👤 ' + esc(x) + '</span>'), ...r.externals.map((x) => '<span class="chip">🔌 ' + esc(x) + '</span>')].join("") + '</div>';
           }
           inspector.innerHTML = html;
         } else if (n) {
-          let html = '<h2>' + esc(n.label) + '</h2><div><span class="badge ' + (n.severity === "HIGH" ? "HIGH" : "MEDIUM") + '">共享熱點 ' + esc(n.severity) + '</span></div>';
-          html += '<div class="sec"><h3>直接相依需求 (' + n.dirs.length + ')</h3>' + n.dirs.map((d) => '<span class="chip hop1" data-jump="' + esc(d) + '">' + esc(d) + '</span>').join("") + '</div>';
+          let html = '<h2>' + esc(n.label) + '</h2><div><span class="badge ' + (n.severity === "HIGH" ? "HIGH" : "MEDIUM") + '">' + esc(UI.sharedHubBadge) + ' ' + esc(n.severity) + '</span></div>';
+          html += '<div class="sec"><h3>' + esc(UI.hubReqsHeading) + ' (' + n.dirs.length + ')</h3>' + n.dirs.map((d) => '<span class="chip hop1" data-jump="' + esc(d) + '">' + esc(d) + '</span>').join("") + '</div>';
           inspector.innerHTML = html;
         }
       }

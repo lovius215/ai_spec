@@ -130,7 +130,7 @@ sa-spec --version
 
 </details>
 
-> **CLI 确定性保证 vs. AI 规范约束**：CLI 确定性负责文件结构、编号唯一性、索引同步、OpenAPI/YAML/PlantUML 语法预检、跨文件契约比对、已审核占位内容拦截与多需求范围锁定；业务语义冲突判断（优先用 `sa-spec impact` 与 `riskMap` 过滤相关需求）、双重检查清单，以及**风险门槛 Subagent 审查**（LOW 风险主对话自审；仅在 HIGH 风险或关联需求 ≥ 3 个时派 1 个只读 Subagent 针对相关 `REQ-*` 挑错）由 AI 规范指引执行。
+> **CLI 确定性保证 vs. AI 规范约束**：CLI 确定性负责文件结构、编号唯一性、索引同步、OpenAPI/YAML/PlantUML 语法预检、跨文件契约比对、已审核占位内容拦截与多需求范围锁定；业务语义冲突判断（优先用 `sa-spec impact` 与 `riskMap` 过滤相关需求）、双重检查清单，以及**风险门槛 Subagent 审查**（`LOW` / `MEDIUM` 风险且关联 < 3 主对话自审；仅在 `HIGH` 风险或关联需求 ≥ 3 个时派 1 个只读 Subagent 针对相关 `REQ-*` 挑错）由 AI 规范指引执行。
 
 ---
 

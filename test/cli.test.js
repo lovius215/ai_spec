@@ -833,7 +833,7 @@ test("#19 legacy 5-column index migration, nested code fences, AGENTS --lang doc
     encoding: "utf8",
     env: { ...process.env, SA_SPEC_NO_UML_NET: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" }
   });
-  assert.equal(finFail.status, 0);
+  assert.notEqual(finFail.status, 0);
   assert.doesNotMatch(finFail.stdout, /已直接於主分支 .* 建立提交完成/);
   assert.match(finFail.stderr, /\[Git 警告\] 主分支 .* 提交未建立/);
 });
@@ -953,7 +953,11 @@ test("#21 finalize stages system-spec.md, safe renumber regex & --name REQ-xxx, 
   execFileSync("git", ["checkout", "feat/pay"], { cwd: dir2 });
   assert.equal(runCli(dir2, ["new", "--id", "REQ-001", "--name", "pay"]).status, 0);
   const paySrs = path.join(dir2, "project", "REQ-001-pay", "srs.md");
-  fs.writeFileSync(paySrs, "# REQ-001 pay SRS\n\n- Status: Pending\n\nSee also REQ-0010.\n", "utf8");
+  fs.writeFileSync(
+    paySrs,
+    "# REQ-001 pay SRS\n\n- Status: Pending\n\n## Summary\nPayment flow.\n\n## Functional Requirements\n- Process payment.\n\n## Acceptance Criteria\n- Paid.\n\nSee also REQ-0010.\n",
+    "utf8"
+  );
   const finPay = runCli(dir2, ["finalize", "--name", "REQ-001", "--no-merge"]);
   assert.equal(finPay.status, 0, finPay.stderr);
   assert.equal(fs.existsSync(path.join(dir2, "project", "REQ-002-pay", "srs.md")), true);
@@ -1047,7 +1051,7 @@ test("#22 templates --lang validation, i18n edge cases, finalize conflict/failur
     encoding: "utf8",
     env: { ...process.env, SA_SPEC_NO_UML_NET: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" }
   });
-  assert.equal(featCommitFail.status, 0);
+  assert.notEqual(featCommitFail.status, 0);
   assert.match(featCommitFail.stderr, /\[Git 警告\] 分支 feat\/wip 提交未建立/);
   assert.doesNotMatch(featCommitFail.stderr, /工作區仍有未提交的變更/);
 
@@ -2060,6 +2064,7 @@ test("#34 main-branch finalize PR guard, OpenAPI parser edge cases, DB heading a
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-34-work-"));
   try {
     execFileSync("git", ["init", "--bare"], { cwd: bareRemote });
+    execFileSync("git", ["symbolic-ref", "HEAD", "refs/heads/main"], { cwd: bareRemote });
     execFileSync("git", ["init", "-b", "main"], { cwd: workDir });
     execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: workDir });
     execFileSync("git", ["config", "user.name", "Tester"], { cwd: workDir });
@@ -2229,6 +2234,7 @@ test("#35 scc auto-merges + deletes local/remote feature branch, falls back on p
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-35-work-"));
   try {
     execFileSync("git", ["init", "--bare"], { cwd: bareRemote });
+    execFileSync("git", ["symbolic-ref", "HEAD", "refs/heads/main"], { cwd: bareRemote });
     execFileSync("git", ["init", "-b", "main"], { cwd: workDir });
     execFileSync("git", ["config", "user.email", "sa@example.com"], { cwd: workDir });
     execFileSync("git", ["config", "user.name", "Senior SA"], { cwd: workDir });
@@ -2365,6 +2371,7 @@ test("#36 revise anchors to main (no unrelated feature leak) & aborts on checkou
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-36-work-"));
   try {
     execFileSync("git", ["init", "--bare"], { cwd: bareRemote });
+    execFileSync("git", ["symbolic-ref", "HEAD", "refs/heads/main"], { cwd: bareRemote });
     execFileSync("git", ["init", "-b", "master"], { cwd: workDir });
     execFileSync("git", ["config", "user.email", "sa@example.com"], { cwd: workDir });
     execFileSync("git", ["config", "user.name", "Senior SA"], { cwd: workDir });
@@ -2624,5 +2631,249 @@ test("#37 sa-spec map: 1-hop/2-hop blast radius, FK & REQ-ref edges, risk scorin
     assert.ok(analyzeParsed.steps.some((s) => /Subagent/i.test(s)));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("#38 regression audit fixes: mindmap PlantUML colors, table FK & case-insensitive map, fetch --prune revise, new --branch isolation, finalize gate + hook renumber, bidirectional status/UI/YAML checks, and SVG/README consistency", () => {
+  const { validateSingleRequirementDir } = require("../src/validator");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-38-audit-"));
+  const bareRemote = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-38-remote-"));
+  const cloneB = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-38-cloneb-"));
+
+  try {
+    // 1. map --puml bracketed colors + case-insensitive tables + table-row FK + English HTML localization + --stdout conflict
+    const enDir = path.join(tmpDir, "en-map");
+    fs.mkdirSync(enDir, { recursive: true });
+    assert.equal(runCli(enDir, ["init", "--lang", "en"]).status, 0);
+    assert.equal(runCli(enDir, ["new", "--id", "REQ-001", "--name", "users", "--no-ui"]).status, 0);
+    assert.equal(runCli(enDir, ["new", "--id", "REQ-002", "--name", "orders", "--no-ui"]).status, 0);
+
+    fs.writeFileSync(
+      path.join(enDir, "project", "REQ-001-users", "db-schema.md"),
+      "# REQ-001 DB\n\n## Users\n- id BIGINT PK\n\n## Accounts\n- id BIGINT PK\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(enDir, "project", "REQ-002-orders", "db-schema.md"),
+      "# REQ-002 DB\n\n## orders\n- id BIGINT\n\n### Constraints\n| Type | Name | Column | Note |\n|---|---|---|---|\n| FK | fk_orders_user | user_id | references users.id |\n\n## `accounts`\n- link billing account\n",
+      "utf8"
+    );
+
+    const pumlOut = runCli(enDir, ["map", "--puml", "--stdout"]);
+    assert.equal(pumlOut.status, 0, pumlOut.stderr);
+    assert.match(pumlOut.stdout, /\*\*\[#[0-9A-F]{6}\]/i);
+    assert.match(pumlOut.stdout, /\*\*\*\[#[0-9A-F]{6}\]/i);
+    assert.doesNotMatch(pumlOut.stdout, /^\*{2,3}#[0-9A-F]{6}/im);
+
+    // Verify local plantuml renders the generated @startmindmap if installed
+    const whichPlantuml = spawnSync(process.platform === "win32" ? "where" : "which", ["plantuml"], { encoding: "utf8" });
+    if (whichPlantuml.status === 0 && (whichPlantuml.stdout || "").trim()) {
+      const pumlSvgRes = spawnSync("plantuml", ["-tsvg", "-pipe"], {
+        input: pumlOut.stdout,
+        encoding: "utf8",
+        timeout: 15000
+      });
+      assert.equal(pumlSvgRes.status, 0, `plantuml failed: ${pumlSvgRes.stderr}`);
+      assert.match(pumlSvgRes.stdout, /<svg[\s\S]*data-diagram-type="MINDMAP"/i);
+    }
+
+    const mapJson = JSON.parse(runCli(enDir, ["map", "--json"]).stdout);
+    assert.equal(mapJson.lang, "en");
+    assert.equal(mapJson.sharedTables.length, 1);
+    assert.equal(mapJson.edges.some((e) => e.type === "foreign_key" && /Users/i.test(e.via)), true);
+
+    assert.equal(runCli(enDir, ["map", "--html"]).status, 0);
+    const htmlMap = fs.readFileSync(path.join(enDir, "project", "risk-map.html"), "utf8");
+    assert.match(htmlMap, /<html lang="en">/);
+    assert.match(htmlMap, /Project Risk Overview/);
+
+    const stdoutConflict = runCli(enDir, ["map", "--puml", "--html", "--stdout"]);
+    assert.notEqual(stdoutConflict.status, 0);
+
+    // 2. Validator: multi-line YAML scalar allowed, reverse & db-schema status contradictions caught, UI false pos/neg fixed
+    const valDir = path.join(tmpDir, "val-checks");
+    fs.mkdirSync(valDir, { recursive: true });
+    assert.equal(runCli(valDir, ["init", "--lang", "zh-TW"]).status, 0);
+    assert.equal(runCli(valDir, ["new", "--id", "REQ-001", "--name", "checks"]).status, 0);
+    const reqCheckDir = path.join(valDir, "project", "REQ-001-checks");
+    fs.writeFileSync(
+      path.join(reqCheckDir, "openapi.yaml"),
+      "openapi: 3.0.3\ninfo:\n  title: MultiLine\n  version: 0.1.0\n  description: First line summary that\n    continues cleanly on next line\npaths:\n  /ping:\n    get:\n      responses:\n        '200':\n          description: ok\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(reqCheckDir, "srs.md"),
+      "# REQ-001 Checks SRS\n\n- 狀態：已審核\n\n## 摘要\n確認完成。\n\n## 功能需求\n- Ping。\n\n## 驗收條件\n- 通過。\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(reqCheckDir, "handoff.md"),
+      "# REQ-001 Checks Handoff\n\n- 狀態：待確認\n\n## API 契約\n- GET /ping\n\n## DB 變更\n- 無 DB 需求\n\n## UI / 畫面規格\n- 頁面佈局參照 uml/wireframe.puml（背景排程不需彈窗，無 UI 彈窗）\n\n## 驗收條件\n- 通過\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(reqCheckDir, "db-schema.md"),
+      "# REQ-001 DB\n\n- 狀態：待確認\n\n## 摘要\n無 DB 需求。\n",
+      "utf8"
+    );
+    const revIssues = validateSingleRequirementDir(reqCheckDir, "REQ-001-checks");
+    assert.equal(revIssues.some((i) => /YAML 結構異常/.test(i.msg)), false, "multi-line YAML scalar must not false-positive");
+    assert.equal(revIssues.some((i) => /handoff\.md 標記無 UI/.test(i.msg)), false, "affirmative wireframe ref must not false-positive");
+    assert.equal(revIssues.some((i) => /handoff\.md 仍為「待確認」/.test(i.msg)), true, "reverse srs Approved vs handoff Pending must trigger");
+    assert.equal(revIssues.some((i) => /db-schema\.md 狀態為「待確認」/.test(i.msg)), true, "srs Approved vs db-schema Pending must trigger");
+
+    fs.writeFileSync(
+      path.join(reqCheckDir, "handoff.md"),
+      "# REQ-001 Checks Handoff\n\n- 狀態：已審核\n\n## API 契約\n- GET /ping\n\n## DB 變更\n- 無 DB 需求\n\n## UI / 畫面規格\n- 純後端無 UI，不需 uml/wireframe.puml\n\n## 驗收條件\n- 通過\n",
+      "utf8"
+    );
+    const negatedNoUiIssues = validateSingleRequirementDir(reqCheckDir, "REQ-001-checks");
+    assert.equal(negatedNoUiIssues.some((i) => /handoff\.md 標記無 UI/.test(i.msg)), true, "negated wireframe ref with wireframe.puml present must trigger");
+
+    // 3. Git workflow fixes: new --branch isolation + checkout abort, fetch --prune in revise, revise resets db-schema + backticks, finalize pre-check gate + renumber scope-lock + pre-commit hook
+    execFileSync("git", ["init", "--bare"], { cwd: bareRemote });
+    execFileSync("git", ["symbolic-ref", "HEAD", "refs/heads/main"], { cwd: bareRemote });
+    const workA = path.join(tmpDir, "work-a");
+    fs.mkdirSync(workA, { recursive: true });
+    execFileSync("git", ["init", "-b", "main"], { cwd: workA });
+    execFileSync("git", ["config", "user.email", "sa@example.com"], { cwd: workA });
+    execFileSync("git", ["config", "user.name", "SA"], { cwd: workA });
+    execFileSync("git", ["remote", "add", "origin", bareRemote], { cwd: workA });
+
+    const shimBinDir = path.join(tmpDir, ".shim-bin");
+    fs.mkdirSync(shimBinDir, { recursive: true });
+    const cliEntry = path.resolve(__dirname, "..", "bin", "sa-spec.js");
+    fs.writeFileSync(
+      path.join(shimBinDir, "sa-spec"),
+      `#!/bin/sh\nexec "${process.execPath}" "${cliEntry}" "$@"\n`,
+      { mode: 0o755 }
+    );
+
+    const shimEnv = { ...process.env, SA_SPEC_NO_UML_NET: "1", PATH: `${shimBinDir}:${process.env.PATH || ""}` };
+    const runWorkACli = (cliArgs) =>
+      spawnSync(process.execPath, [CLI_PATH, ...cliArgs], { cwd: workA, encoding: "utf8", env: shimEnv });
+
+    assert.equal(runWorkACli(["init", "--lang", "zh-TW", "--hooks"]).status, 0);
+    execFileSync("git", ["add", "-A"], { cwd: workA });
+    execFileSync("git", ["commit", "-m", "chore: init"], { cwd: workA, env: shimEnv });
+    execFileSync("git", ["push", "-u", "origin", "main"], { cwd: workA });
+
+    // Create branch A (wip commit), then run new --name req-b --branch -> must switch to feat/req-b anchored to main (not stay on feat/req-a!)
+    assert.equal(runWorkACli(["new", "--name", "req-a", "--branch", "--no-ui"]).status, 0);
+    fs.writeFileSync(path.join(workA, "req-a-only.txt"), "a\n", "utf8");
+    execFileSync("git", ["add", "-A"], { cwd: workA });
+    execFileSync("git", ["commit", "-m", "wip: req-a"], { cwd: workA, env: shimEnv });
+
+    // Finalize --pr leaves feat/req-a on remote; then new --name req-b --branch must create feat/req-b cleanly without req-a-only.txt
+    assert.equal(runWorkACli(["finalize", "--name", "req-a", "--pr"]).status, 0);
+    assert.equal(runWorkACli(["new", "--name", "req-b", "--branch", "--no-ui"]).status, 0);
+    assert.equal(execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: workA, encoding: "utf8" }).trim(), "feat/req-b");
+    assert.equal(fs.existsSync(path.join(workA, "req-a-only.txt")), false);
+
+    // Unclean checkout during new --branch aborts cleanly before creating files
+    execFileSync("git", ["checkout", "main"], { cwd: workA });
+    fs.appendFileSync(path.join(workA, "AGENTS.md"), "\n<!-- main change -->\n", "utf8");
+    execFileSync("git", ["add", "AGENTS.md"], { cwd: workA });
+    execFileSync("git", ["commit", "-m", "main edit"], { cwd: workA, env: shimEnv });
+    execFileSync("git", ["push", "origin", "main"], { cwd: workA });
+    execFileSync("git", ["checkout", "feat/req-a"], { cwd: workA });
+    // Now dirty edit on AGENTS.md conflicts with checkout -b feat/req-c main
+    fs.appendFileSync(path.join(workA, "AGENTS.md"), "\n<!-- local dirty -->\n", "utf8");
+    const abortedNew = runWorkACli(["new", "--name", "req-c", "--branch", "--no-ui"]);
+    assert.notEqual(abortedNew.status, 0);
+    assert.equal(fs.existsSync(path.join(workA, "project", "req-c")), false, "aborted new --branch must not write draft files on wrong branch");
+    execFileSync("git", ["checkout", "--", "AGENTS.md"], { cwd: workA });
+
+    // Finalize pre-flight gate blocks invalid spec BEFORE renaming draft dir
+    execFileSync("git", ["checkout", "feat/req-b"], { cwd: workA });
+    const badDraftSrs = path.join(workA, "project", "req-b", "srs.md");
+    const goodDraftSrs = fs.readFileSync(badDraftSrs, "utf8");
+    fs.writeFileSync(badDraftSrs, "# Broken SRS missing sections\n", "utf8");
+    const blockedFin = runWorkACli(["finalize", "--name", "req-b"]);
+    assert.notEqual(blockedFin.status, 0);
+    assert.match(blockedFin.stderr, /歸檔前規格檢查未通過/);
+    assert.equal(fs.existsSync(path.join(workA, "project", "req-b")), true, "broken spec must NOT be renamed before validation passes");
+    fs.writeFileSync(badDraftSrs, goodDraftSrs, "utf8");
+
+    // Clone workB BEFORE feat/req-b finalizes, merge feat/req-b on workA -> now origin/main has REQ-001-req-b
+    // Add REQ-001-req-a commit check with pre-commit hook installed (renumber REQ-001-req-a -> REQ-002-req-a must NOT be blocked by SCOPE_LOCK_MULTI_REQ!)
+    execFileSync("git", ["clone", bareRemote, cloneB]);
+    execFileSync("git", ["config", "user.email", "sb@example.com"], { cwd: cloneB });
+    execFileSync("git", ["config", "user.name", "SB"], { cwd: cloneB });
+
+    const finBMain = runWorkACli(["finalize", "--name", "req-b"]);
+    assert.equal(finBMain.status, 0, finBMain.stderr + finBMain.stdout);
+
+    // Renumber feat/req-a (REQ-001-req-a -> REQ-003-req-a because REQ-002-req-b merged on main) WITH pre-commit hook active!
+    execFileSync("git", ["checkout", "feat/req-a"], { cwd: workA });
+    const hookRenumberFin = runWorkACli(["finalize", "--name", "REQ-001"]);
+    assert.equal(hookRenumberFin.status, 0, hookRenumberFin.stderr + hookRenumberFin.stdout);
+    assert.equal(fs.existsSync(path.join(workA, "project", "REQ-003-req-a", "srs.md")), true);
+
+    // Revise REQ-002 in workA, push & auto-merge (deleting origin/feat/REQ-002-req-b), while mark backtick-wrapped 已審核 on srs/handoff/db-schema
+    for (const rel of ["srs.md", "handoff.md", "db-schema.md"]) {
+      const fp = path.join(workA, "project", "REQ-002-req-b", rel);
+      fs.writeFileSync(
+        fp,
+        fs.readFileSync(fp, "utf8").replace("- 狀態：待確認", "- 狀態：`已審核`").replace(/待補充[。.]?/g, "已補齊"),
+        "utf8"
+      );
+    }
+    execFileSync("git", ["add", "-A"], { cwd: workA });
+    execFileSync("git", ["commit", "-m", "docs(REQ-002): approve all three files"], { cwd: workA, env: shimEnv });
+    execFileSync("git", ["push", "origin", "main"], { cwd: workA });
+
+    // Simulate cloneB having stale remote tracking branch feat/REQ-002-req-b before workA deletes it
+    const revA = runWorkACli(["revise", "--id", "REQ-002"]);
+    assert.equal(revA.status, 0, revA.stderr);
+    // Reset check: all three files (including db-schema.md with backticks) were reset to 待確認!
+    assert.match(fs.readFileSync(path.join(workA, "project", "REQ-002-req-b", "db-schema.md"), "utf8"), /- 狀態：`?待確認/);
+    assert.match(fs.readFileSync(path.join(workA, "project", "REQ-002-req-b", "srs.md"), "utf8"), /- 狀態：`?待確認/);
+    assert.match(fs.readFileSync(path.join(workA, "project", "REQ-002-req-b", "handoff.md"), "utf8"), /- 狀態：`?待確認/);
+
+    // cloneB fetches while feat/REQ-002-req-b exists on remote, then workA finishes finalizing & deletes remote feat/REQ-002-req-b
+    execFileSync("git", ["fetch", "origin"], { cwd: cloneB });
+    fs.writeFileSync(path.join(workA, "fresh-on-main.txt"), "v2\n", "utf8");
+    execFileSync("git", ["add", "-A"], { cwd: workA });
+    execFileSync("git", ["commit", "-m", "docs(REQ-002): v2 revision"], { cwd: workA, env: shimEnv });
+    assert.equal(runWorkACli(["finalize", "--name", "REQ-002"]).status, 0);
+
+    // Sync cloneB local main forward, run revise in cloneB -> fetch --prune cleans stale origin/feat/REQ-002-req-b so cloneB branches cleanly from origin/main!
+    execFileSync("git", ["pull", "--ff-only", "origin", "main"], { cwd: cloneB });
+    const revB = runCli(cloneB, ["revise", "--id", "REQ-002"]);
+    assert.equal(revB.status, 0, revB.stderr);
+    assert.match(revB.stdout, /已從 (?:origin\/)?main 建立並切換至修訂分支/);
+    assert.equal(fs.existsSync(path.join(cloneB, "fresh-on-main.txt")), true);
+
+    // 4. Instructions ordering + docs + 5 localized SVGs integrity
+    const instCommit = JSON.parse(runCli(workA, ["instructions", "commit", "--json"]).stdout);
+    const checkIdx = instCommit.tasks.findIndex((t) => /check --strict/.test(t));
+    const finIdx = instCommit.tasks.findIndex((t) => /finalize/.test(t));
+    assert.ok(checkIdx >= 0 && finIdx >= 0 && checkIdx < finIdx, "instructions commit must schedule check --strict BEFORE finalize");
+
+    const instPropose = JSON.parse(runCli(workA, ["instructions", "propose", "--json"]).stdout);
+    assert.ok(instPropose.tasks.some((t) => /revise/.test(t)), "propose tasks must cover revise");
+
+    const instAnalyze = JSON.parse(runCli(workA, ["instructions", "analyze", "--json"]).stdout);
+    assert.ok(instAnalyze.steps.some((s) => /MEDIUM/.test(s)), "analyze risk-gated review must specify MEDIUM handling");
+
+    const rootReadme = fs.readFileSync(path.join(ROOT_DIR, "readme.md"), "utf8");
+    const twReadme = fs.readFileSync(path.join(ROOT_DIR, "README.zh-TW.md"), "utf8");
+    assert.equal(rootReadme, twReadme);
+    assert.doesNotMatch(rootReadme, /\$\\to\$/);
+
+    for (const lang of ["zh-TW", "en", "zh-CN", "ja", "ko"]) {
+      const svgPath = path.join(ROOT_DIR, "docs", `workflow.${lang}.svg`);
+      assert.equal(fs.existsSync(svgPath), true, `Missing ${svgPath}`);
+      const svgText = fs.readFileSync(svgPath, "utf8");
+      assert.match(svgText, /^<\?xml[\s\S]*<svg[\s\S]*<\/svg>\s*$/);
+      assert.doesNotMatch(svgText, /x1="680" y1="542" x2="680"/, "disconnected arrow must stay fixed");
+      assert.match(svgText, /MEDIUM/);
+      assert.match(svgText, /\[--hooks\]/);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(bareRemote, { recursive: true, force: true });
+    fs.rmSync(cloneB, { recursive: true, force: true });
   }
 });

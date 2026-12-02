@@ -334,12 +334,15 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
           continue;
         }
         if (val && !/^[\[{&*]/.test(val)) {
-          // Scalar value on this line: next non-empty/non-comment line cannot indent deeper than key start
+          // Scalar value on this line: next non-empty/non-comment line cannot start a nested YAML mapping or sequence
           for (let j = idx + 1; j < yamlLines.length; j++) {
             const nextLine = yamlLines[j];
             if (!nextLine.trim() || /^\s*#/.test(nextLine)) continue;
             const nextIndentLen = (nextLine.match(/^( *)/) || ["", ""])[1].length;
-            if (nextIndentLen > keyStartIndent) {
+            const nextTrim = nextLine.trim();
+            const looksLikeNestedYamlStructure =
+              /^(?:-\s+|"(?:\\.|[^"\\])*"\s*:(?:\s|$)|'(?:''|[^'])*'\s*:(?:\s|$)|[^#\s"':]+\s*:(?:\s|$))/.test(nextTrim);
+            if (nextIndentLen > keyStartIndent && looksLikeNestedYamlStructure) {
               issues.push(`openapi.yaml YAML 結構異常：第 ${idx + 1} 行已設定純量值，第 ${j + 1} 行不可再增加子層縮排`);
             }
             break;
@@ -396,12 +399,21 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
     const uiSectionMatch = handoffText.match(
       /##\s*[^\n]*(?:UI|畫面|界面|画面|화면|Wireframe)[^\n]*\n([\s\S]*?)(?=\n##\s+|$)/i
     );
-    const uiSectionLines = (uiSectionMatch ? uiSectionMatch[1] : handoffText)
+    const templateUiHintRe =
+      /^(?:[-*]\s*)?(?:若有前端|若涉及前端|If (?:this requirement includes )?frontend UI|UI がある場合は|フロントエンド UI がある場合は|UI 구현이 필요한 경우|프론트엔드 UI가 포함된 경우).*uml\/wireframe\.puml/i;
+    const nonTemplateUiLines = (uiSectionMatch ? uiSectionMatch[1] : handoffText)
       .split(/\r?\n/)
-      .filter((line) => !/uml\/wireframe\.puml/i.test(line));
-    const handoffExplicitNoUi = /(?:無\s*UI|无\s*UI|純後端|纯后端|無介面|无界面|No UI|UI 要件なし|画面なし|バックエンド専用|UI 요구사항 없음|UI 없음|화면 없음|백엔드 전용)/i.test(
-      uiSectionLines.join("\n")
+      .filter((line) => !templateUiHintRe.test(line.trim()));
+    const negatedWireframeRefRe =
+      /(?:(?:不需(?:要)?|無需|无需|不要|不用|不適用|省略|略過|without|no\s+need(?:\s+for)?|not\s+required(?:\s+for)?|skip)[^\n。；;，,（(]{0,16}[`'"]?uml\/wireframe\.puml|uml\/wireframe\.puml[`'"]?\s*[（(]?\s*(?:不需|無需|无需|不需要|不適用|not\s+needed|not\s+required))/i;
+    const hasAffirmativeWireframeRef = nonTemplateUiLines.some(
+      (line) => /uml\/wireframe\.puml/i.test(line) && !negatedWireframeRefRe.test(line)
     );
+    const handoffExplicitNoUi =
+      !hasAffirmativeWireframeRef &&
+      /(?:無\s*UI|无\s*UI|純後端|纯后端|無介面|无界面|No UI|UI 要件なし|画面なし|バックエンド専用|UI 요구사항 없음|UI 없음|화면 없음|백엔드 전용)/i.test(
+        nonTemplateUiLines.join("\n")
+      );
     if (handoffExplicitNoUi && hasWireframeFile) {
       issues.push("handoff.md 標記無 UI 介面需求，但 uml/wireframe.puml 同時存在，請釐清是否需要 UI");
     }
@@ -409,10 +421,23 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
     if (srsText !== undefined) {
       const srsStatus = extractStatusFromContent(srsText);
       const handoffStatus = extractStatusFromContent(handoffText);
+      const dbStatus = dbText !== undefined ? extractStatusFromContent(dbText) : null;
       const isPendingStatus = (st) => /^(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안)/i.test(String(st || "").trim());
       const isApprovedStatus = (st) => /^(?:已審核|已核准|Approved|已审核|承認済み|승인됨)/i.test(String(st || "").trim());
-      if (srsStatus && handoffStatus && isPendingStatus(srsStatus) && isApprovedStatus(handoffStatus)) {
-        issues.push(`srs.md 狀態為「${srsStatus}」，但 handoff.md 已標示為「${handoffStatus}」，兩者狀態矛盾`);
+      if (srsStatus && handoffStatus) {
+        if (isPendingStatus(srsStatus) && isApprovedStatus(handoffStatus)) {
+          issues.push(`srs.md 狀態為「${srsStatus}」，但 handoff.md 已標示為「${handoffStatus}」，兩者狀態矛盾`);
+        } else if (isApprovedStatus(srsStatus) && isPendingStatus(handoffStatus)) {
+          issues.push(`srs.md 狀態為「${srsStatus}」，但 handoff.md 仍為「${handoffStatus}」，兩者狀態矛盾`);
+        }
+      }
+      if (srsStatus && dbStatus) {
+        if (
+          (isPendingStatus(srsStatus) && isApprovedStatus(dbStatus)) ||
+          (isApprovedStatus(srsStatus) && isPendingStatus(dbStatus))
+        ) {
+          issues.push(`srs.md 狀態為「${srsStatus}」，但 db-schema.md 狀態為「${dbStatus}」，兩者狀態矛盾`);
+        }
       }
     }
 
@@ -728,6 +753,7 @@ function buildImpactIndex(cwd) {
 
   const apiMap = new Map();
   const tableMap = new Map();
+  const tableCanonical = new Map();
   const requirements = [];
 
   for (const entry of entries) {
@@ -751,8 +777,10 @@ function buildImpactIndex(cwd) {
       apiMap.get(api).push(entry.name);
     }
     for (const tbl of tables) {
-      if (!tableMap.has(tbl)) tableMap.set(tbl, []);
-      tableMap.get(tbl).push(entry.name);
+      const tblKey = tbl.toLowerCase();
+      if (!tableCanonical.has(tblKey)) tableCanonical.set(tblKey, tbl);
+      if (!tableMap.has(tblKey)) tableMap.set(tblKey, []);
+      tableMap.get(tblKey).push(entry.name);
     }
 
     requirements.push({
@@ -769,7 +797,7 @@ function buildImpactIndex(cwd) {
     .map(([endpoint, dirs]) => ({ endpoint, dirs }));
   const tableCollisions = Array.from(tableMap.entries())
     .filter(([, dirs]) => dirs.length > 1)
-    .map(([table, dirs]) => ({ table, dirs }));
+    .map(([tableKey, dirs]) => ({ table: tableCanonical.get(tableKey) || tableKey, dirs }));
 
   return { requirements, apiCollisions, tableCollisions };
 }
@@ -785,24 +813,75 @@ function checkMultiReqScopeLock(cwd, options = {}) {
     return { ok: true, enforced: strict, modifiedReqDirs: [] };
   }
 
-  const touchedSet = new Set();
+  const dirStats = new Map();
+  const renamedPairs = new Set();
+  const markDir = (dirName, op) => {
+    if (!dirName) return;
+    if (!dirStats.has(dirName)) {
+      dirStats.set(dirName, { hasActiveEdit: false, hasAddOrRenameIn: false, hasDeleteOrRenameOut: false });
+    }
+    const stat = dirStats.get(dirName);
+    if (op === "del") stat.hasDeleteOrRenameOut = true;
+    else if (op === "add") stat.hasAddOrRenameIn = true;
+    else stat.hasActiveEdit = true;
+  };
+
   for (const diffArgs of [
-    ["-c", "core.quotepath=false", "diff", "--name-only", "HEAD", "--", "project/"],
-    ["-c", "core.quotepath=false", "diff", "--cached", "--name-only", "--", "project/"]
+    ["-c", "core.quotepath=false", "diff", "--name-status", "-M", "HEAD", "--", "project/"],
+    ["-c", "core.quotepath=false", "diff", "--cached", "--name-status", "-M", "--", "project/"]
   ]) {
     const res = spawnSync("git", diffArgs, { cwd, encoding: "utf8" });
     if (res.status === 0 && res.stdout) {
       for (const rawLine of res.stdout.split(/\r?\n/)) {
         const line = rawLine.trim();
-        const m = line.match(/^project\/(REQ-\d+(?:-[^/]+)?)\//i);
-        if (m) {
-          touchedSet.add(m[1]);
+        if (!line) continue;
+        const cols = line.split("\t");
+        const statusCode = cols[0] || "";
+        if (statusCode.startsWith("R") && cols.length >= 3) {
+          const oldM = cols[1].match(/^project\/(REQ-\d+(?:-[^/]+)?)\//i);
+          const newM = cols[2].match(/^project\/(REQ-\d+(?:-[^/]+)?)\//i);
+          if (oldM && newM && oldM[1] !== newM[1]) {
+            markDir(oldM[1], "del");
+            markDir(newM[1], "add");
+            renamedPairs.add(`${oldM[1]}->${newM[1]}`);
+          } else if (newM) {
+            markDir(newM[1], "edit");
+          } else if (oldM) {
+            markDir(oldM[1], "del");
+          }
+        } else if (cols.length >= 2) {
+          const m = cols[1].match(/^project\/(REQ-\d+(?:-[^/]+)?)\//i);
+          if (m) {
+            if (statusCode === "D") markDir(m[1], "del");
+            else if (statusCode === "A") markDir(m[1], "add");
+            else markDir(m[1], "edit");
+          }
         }
       }
     }
   }
 
-  const modifiedReqDirs = Array.from(touchedSet).sort();
+  const stripSlug = (d) => d.replace(/^REQ-\d+-?/i, "").toLowerCase();
+  const projectDir = path.join(cwd, "project");
+  const allTouchedDirs = Array.from(dirStats.keys());
+  const existingAddedDirs = allTouchedDirs.filter((d) => isExistingDir(path.join(projectDir, d)));
+
+  const modifiedReqDirs = allTouchedDirs
+    .filter((dir) => {
+      const stat = dirStats.get(dir);
+      const existsNow = isExistingDir(path.join(projectDir, dir));
+      const isPurelyRemoved = !existsNow && stat.hasDeleteOrRenameOut && !stat.hasActiveEdit && !stat.hasAddOrRenameIn;
+      if (!isPurelyRemoved) return true;
+      const oldSlug = stripSlug(dir);
+      const matchedTarget = existingAddedDirs.some((newDir) => {
+        if (newDir === dir) return false;
+        if (renamedPairs.has(`${dir}->${newDir}`)) return true;
+        const newStat = dirStats.get(newDir);
+        return Boolean(newStat && (newStat.hasAddOrRenameIn || !newStat.hasActiveEdit) && oldSlug && stripSlug(newDir) === oldSlug);
+      });
+      return !matchedTarget;
+    })
+    .sort();
   if (modifiedReqDirs.length > 1 && !allowMultiReq) {
     if (!silent) {
       console.log(

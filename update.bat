@@ -26,16 +26,37 @@ if "%IS_SOURCE%"=="1" (
     if exist ".git" (
         where git >nul 2>&1
         if !errorlevel! equ 0 (
-            echo [Git] 正在拉取最新原始碼 ^(git pull --ff-only^)...
-            git pull --ff-only
+            git remote | findstr /r "." >nul 2>&1
+            if !errorlevel! equ 0 (
+                echo [Git] 正在拉取最新原始碼 ^(git pull --ff-only^)...
+                git pull --ff-only
+                if errorlevel 1 echo [提示] git pull 略過，請確認本地是否有未提交修改。
+            )
         )
     )
     call npm install
+    if errorlevel 1 (
+        echo [錯誤] npm install 執行失敗。
+        popd
+        pause
+        exit /b 1
+    )
     call npm link
+    if errorlevel 1 (
+        echo [錯誤] npm link 執行失敗。
+        popd
+        pause
+        exit /b 1
+    )
     popd
 ) else (
     echo [更新] 從 npm 更新 %PACKAGE_NAME%@latest...
     call npm install -g %PACKAGE_NAME%@latest
+    if errorlevel 1 (
+        echo [錯誤] npm install -g 更新失敗，請確認網路連線或權限。
+        pause
+        exit /b 1
+    )
 )
 
 echo [完成] sa-spec 已更新至最新版本！

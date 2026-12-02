@@ -130,7 +130,7 @@ sa-spec --version
 
 </details>
 
-> **CLI 결정적 보장 vs. AI 가이드라인**: CLI는 파일 구조, 번호 유일성, 인덱스 동기화, OpenAPI/YAML/PlantUML 구문 검사, 문서 간 정합성, 승인 완료 플레이스홀더 차단, 범위 잠금을 결정적으로 강제합니다. 비즈니스 의미 충돌 분석(`sa-spec impact` / `riskMap`으로 선별), 이중 체크리스트, 그리고 **리스크 임계값 Subagent 리뷰**(LOW는 메인 대화에서 직접 점검, HIGH 또는 연관 요구사항 3개 이상일 때만 읽기 전용 Subagent 1개 투입)는 AI 워크플로 규범으로 작동합니다.
+> **CLI 결정적 보장 vs. AI 가이드라인**: CLI는 파일 구조, 번호 유일성, 인덱스 동기화, OpenAPI/YAML/PlantUML 구문 검사, 문서 간 정합성, 승인 완료 플레이스홀더 차단, 범위 잠금을 결정적으로 강제합니다. 비즈니스 의미 충돌 분석(`sa-spec impact` / `riskMap`으로 선별), 이중 체크리스트, 그리고 **리스크 임계값 Subagent 리뷰**(`LOW` / `MEDIUM` 리스크 및 연관 요구사항 3개 미만은 메인 대화에서 직접 점검, HIGH 또는 연관 요구사항 3개 이상일 때만 읽기 전용 Subagent 1개 투입)는 AI 워크플로 규범으로 작동합니다.
 
 ---
 

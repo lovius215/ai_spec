@@ -31,11 +31,28 @@ if "%IS_SOURCE%"=="1" (
     echo [安裝] 偵測到 sa-spec 原始碼目錄，執行 npm install 與 npm link...
     pushd "%SCRIPT_DIR%"
     call npm install
+    if errorlevel 1 (
+        echo [錯誤] npm install 執行失敗。
+        popd
+        pause
+        exit /b 1
+    )
     call npm link
+    if errorlevel 1 (
+        echo [錯誤] npm link 執行失敗。
+        popd
+        pause
+        exit /b 1
+    )
     popd
 ) else (
     echo [安裝] 從 npm 全域安裝 %PACKAGE_NAME%...
     call npm install -g %PACKAGE_NAME%
+    if errorlevel 1 (
+        echo [錯誤] npm install -g 執行失敗，請確認網路連線或管理員權限。
+        pause
+        exit /b 1
+    )
 )
 
 echo [完成] sa-spec 安裝完成！

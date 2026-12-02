@@ -28,12 +28,12 @@ sa-spec init
 ```
 
 **🤖 Core AI Workflow in Chat (VS Code / Claude / Antigravity / Cursor):**
-- `spec:init` (`sci`) $\to$ 鎖定專案主要語言與系統規格基準
-- `spec:propose` (`scp`) $\to$ **AI 自動開分支與草稿（含既有 `REQ-xxx` 修訂＋自動風險預檢）**
-- `spec:analyze` (`sca`) $\to$ AI 過濾關聯與衝突檢查後起草規格
-- `spec:commit` (`scc`) $\to$ **AI 自動定號、合併回主分支、推送並清理 feature 分支！**
-- `spec:pdf` (`spd`) $\to$ **一鍵匯出單檔或整包需求規格書 PDF！**
-- `spec:map` (`spm`) $\to$ **關聯風險心智圖（平時自動執行，亦可隨時 `spm` 重檢並修正）**
+- `spec:init` (`sci`) → 鎖定專案主要語言與系統規格基準
+- `spec:propose` (`scp`) → **AI 自動開分支與草稿（含既有 `REQ-xxx` 修訂＋自動風險預檢）**
+- `spec:analyze` (`sca`) → AI 過濾關聯與衝突檢查後起草規格
+- `spec:commit` (`scc`) → **AI 自動定號、合併回主分支、推送並清理 feature 分支！**
+- `spec:pdf` (`spd`) → **一鍵匯出單檔或整包需求規格書 PDF！**
+- `spec:map` (`spm`) → **關聯風險心智圖（平時自動執行，亦可隨時 `spm` 重檢並修正）**
 
 👉 **Language Guides: [English](./README.en.md) | [繁體中文](./README.zh-TW.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md)**
 
@@ -309,7 +309,7 @@ sa-spec check
 
 > **CLI 確定性保證 vs. AI 規範約束**：
 > - **CLI 程式保證（確定性）**：檔案結構、序號唯一與遠端防撞、`index.md` 同步、OpenAPI 3.0.3 / YAML / PlantUML 語法預檢、跨文件 UI/狀態/API 契約比對、已審核需求佔位文字阻擋、多需求範圍鎖定，以及 `pre-commit` hook 攔截。
-> - **AI 規範約束（指引層）**：業務語意衝突判斷（先依 `sa-spec impact` 與 `riskMap` 過濾相關需求再細讀）、不臆測未確認規則、執行前任務清單與流程/業務雙重檢查清單，以及**風險門檻 Subagent 審查**（`LOW` 風險直接自審；僅當 `HIGH` 風險或關聯需求 ≥ 3 個時才派 1 個唯讀 Subagent 針對相關 `REQ-*` 做反方挑錯，兼顧品質與 Token 成本）。
+> - **AI 規範約束（指引層）**：業務語意衝突判斷（先依 `sa-spec impact` 與 `riskMap` 過濾相關需求再細讀）、不臆測未確認規則、執行前任務清單與流程/業務雙重檢查清單，以及**風險門檻 Subagent 審查**（`LOW` / `MEDIUM` 且關聯 < 3 直接自審；僅當 `HIGH` 風險或關聯需求 ≥ 3 個時才派 1 個唯讀 Subagent 針對相關 `REQ-*` 做反方挑錯，兼顧品質與 Token 成本）。
 
 ## CLI 與 VS Code 用法
 
@@ -394,7 +394,7 @@ spec:commit  # 或簡寫 scc
 init (sci) -> propose (scp) -> analyze (sca, impact + riskMap 過濾)
 
 analyze 有衝突 -> 釐清問題 -> analyze (sca)
-analyze 無衝突 -> 產出待確認版本 -> 風險門檻審查 (LOW 自審 / HIGH 或 >=3 關聯派 1 唯讀 Subagent) -> commit (scc)
+analyze 無衝突 -> 產出待確認版本 -> 風險門檻審查 (LOW/MEDIUM 且關聯 <3 自審 / HIGH 或 >=3 派 1 唯讀 Subagent) -> commit (scc)
 
 commit (scc) -> 先推分支 -> 定號歸檔 -> 自動合併回主分支並 push -> 自動刪除 feature 分支
 ```

@@ -42,7 +42,16 @@ const {
   installPreCommitHook,
   removePreCommitHook
 } = require("./git");
-const { runDoctor, runCheck, isDraftSpecDir, isExistingDir, isExistingFile, isReqDirName, buildImpactIndex } = require("./validator");
+const {
+  runDoctor,
+  runCheck,
+  validateSingleRequirementDir,
+  isDraftSpecDir,
+  isExistingDir,
+  isExistingFile,
+  isReqDirName,
+  buildImpactIndex
+} = require("./validator");
 const {
   buildRiskMap,
   queryFocusBlastRadius,
@@ -354,42 +363,90 @@ function createReqTemplate(args, label = "new") {
 
   // 草稿模式（Git-Flow 多人協作）：未指定 id 時建立草稿目錄，以 {{REQ_ID}} 佔位
   if (!id) {
-    if (args.includes("--branch")) {
+    if (args.includes("--branch") && isGitWorkingTree(cwd)) {
       const targetBranch = `feat/${slug}`;
       const mainBranch = detectMainBranch(cwd);
+      const remote = getDefaultRemote(cwd);
+      if (remote) {
+        fetchRemote(cwd, remote);
+      }
       let activeBranch = getCurrentBranch(cwd);
 
       if (activeBranch === targetBranch) {
         console.log(`已在目標分支: ${targetBranch}`);
-      } else if (activeBranch && mainBranch && activeBranch !== mainBranch && activeBranch.startsWith("feat/")) {
-        console.log(`沿用目前 feature 分支: ${activeBranch}`);
       } else {
-        const existsRes = spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/heads/${targetBranch}`], {
-          cwd,
-          encoding: "utf8"
-        });
-        if (existsRes.status === 0) {
+        const localExists =
+          spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/heads/${targetBranch}`], {
+            cwd,
+            encoding: "utf8"
+          }).status === 0;
+        const remoteExists =
+          Boolean(remote) &&
+          spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/remotes/${remote}/${targetBranch}`], {
+            cwd,
+            encoding: "utf8"
+          }).status === 0;
+
+        if (localExists) {
           const switchRes = spawnSync("git", ["checkout", targetBranch], { cwd, encoding: "utf8" });
-          if (switchRes.status === 0) {
-            console.log(`已切換至既有分支: ${targetBranch}`);
-          } else {
-            console.warn(`警告: 切換至既有分支 ${targetBranch} 失敗 (${(switchRes.stderr || "").trim()})`);
+          if (switchRes.status !== 0) {
+            fail(
+              `切換至既有分支 ${targetBranch} 失敗，已中止以避免將草稿寫入錯誤分支: ${(switchRes.stderr || switchRes.stdout || "").trim()}`
+            );
+            return;
           }
+          console.log(`已切換至既有分支: ${targetBranch}`);
+        } else if (remoteExists) {
+          const trackRes = spawnSync("git", ["checkout", "-b", targetBranch, "--track", `${remote}/${targetBranch}`], {
+            cwd,
+            encoding: "utf8"
+          });
+          if (trackRes.status !== 0) {
+            fail(
+              `檢出遠端分支 ${remote}/${targetBranch} 失敗，已中止以避免將草稿寫入錯誤分支: ${(trackRes.stderr || trackRes.stdout || "").trim()}`
+            );
+            return;
+          }
+          console.log(`已檢出遠端既有分支: ${targetBranch}`);
         } else {
-          const branchRes = spawnSync("git", ["checkout", "-b", targetBranch], { cwd, encoding: "utf8" });
-          if (branchRes.status === 0) {
-            console.log(`已建立並切換至分支: ${targetBranch}`);
-          } else {
-            console.log(`提示: 分支切換略過 (${(branchRes.stderr || "").trim() || "未在 git 目錄"})`);
+          // Anchor new requirement branch from main/master (or remote/main if ahead) so unrelated feature commits never leak
+          let baseRef = mainBranch || null;
+          if (mainBranch && remote) {
+            const remoteMainRef = `${remote}/${mainBranch}`;
+            const hasRemoteMain =
+              spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/remotes/${remoteMainRef}`], {
+                cwd,
+                encoding: "utf8"
+              }).status === 0;
+            if (hasRemoteMain) {
+              const isAncestor =
+                spawnSync("git", ["merge-base", "--is-ancestor", mainBranch, remoteMainRef], {
+                  cwd,
+                  encoding: "utf8"
+                }).status === 0;
+              if (isAncestor) {
+                baseRef = remoteMainRef;
+              }
+            }
           }
+          const checkoutArgs = baseRef ? ["checkout", "-b", targetBranch, baseRef] : ["checkout", "-b", targetBranch];
+          const branchRes = spawnSync("git", checkoutArgs, { cwd, encoding: "utf8" });
+          if (branchRes.status !== 0) {
+            fail(
+              `建立分支 ${targetBranch} 失敗，已中止以避免將草稿寫入錯誤分支: ${(branchRes.stderr || branchRes.stdout || "").trim()}`
+            );
+            return;
+          }
+          console.log(`已從 ${baseRef || "HEAD"} 建立並切換至分支: ${targetBranch}`);
         }
         activeBranch = getCurrentBranch(cwd);
       }
 
-      const remote = getDefaultRemote(cwd);
-      if (remote && activeBranch && activeBranch !== mainBranch) {
+      if (remote && activeBranch === targetBranch && activeBranch !== mainBranch) {
         pushBranchToRemote(cwd, remote, activeBranch);
       }
+    } else if (args.includes("--branch")) {
+      console.log("提示: 分支切換略過 (未在 git 目錄)");
     }
 
     const reqDir = path.join("project", slug);
@@ -617,9 +674,9 @@ function reviseReq(args = []) {
   const reqAbsDir = path.join(projectDir, reqDirName);
   const results = [];
   const approvedStatusRe =
-    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*)(?:已審核|已核准|Approved|已审核|承認済み|승인됨)(\*{0,2})\s*$/im;
+    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:已審核|已核准|Approved|已审核|承認済み|승인됨)(`?\*{0,2})\s*$/im;
 
-  for (const fileName of ["srs.md", "handoff.md"]) {
+  for (const fileName of ["srs.md", "handoff.md", "db-schema.md"]) {
     const fileAbs = path.join(reqAbsDir, fileName);
     const fileRel = path.join("project", reqDirName, fileName);
     if (!isExistingFile(fileAbs)) continue;
@@ -734,6 +791,18 @@ function finalizeReq(args) {
   if (!sourceDir) {
     fail(`找不到草稿或需求目錄: project/${slug} 或 project/REQ-*-${slug}`);
     return;
+  }
+
+  if (!args.includes("--skip-check")) {
+    const preIssues = validateSingleRequirementDir(sourceDir, path.basename(sourceDir), { isDraft: true });
+    if (preIssues.length > 0) {
+      fail(
+        `歸檔前規格檢查未通過（共 ${preIssues.length} 項），已中止定號與合併（請修正後重試，或加上 --skip-check 強制略過）：\n${preIssues
+          .map((it) => `  - ${it.msg}`)
+          .join("\n")}`
+      );
+      return;
+    }
   }
 
   // 先判斷合併策略；若有遠端，僅對 feature 分支預先推送，主分支只 fetch 不主動推
@@ -855,6 +924,7 @@ function finalizeReq(args) {
         console.warn(
           `[Git 警告] 分支 ${currentBranch} 提交未建立（可能尚未設定 Git user.name / user.email 或被 hook 阻擋）${errMsg ? `: ${errMsg}` : "。"}`
         );
+        process.exitCode = 1;
         return;
       }
       console.log(`[Git] 分支 ${currentBranch} 無新變更需要提交，繼續後續流程。`);
@@ -1018,6 +1088,19 @@ function finalizeReq(args) {
       console.log(`  git add -A -- ${finalRel} project/index.md project/system-spec.md`);
       console.log(`  git commit -m "docs(${nextId}): ${commitSubjectName} - 規格確認歸檔"`);
     } else {
+      if (!isExistingOnMain && remote && remoteBranchHasReqId(cwd, remote, mainBranch, nextId)) {
+        console.error(
+          `[Git 衝突防護] 遠端 ${remote}/${mainBranch} 在定號期間已新增 ${nextId}！已停止提交主分支，請先同步遠端後重新執行 sa-spec finalize --name ${cleanSlug || nextId} 重新領號。`
+        );
+        process.exitCode = 1;
+        return;
+      }
+      if (remote) {
+        const pullRes = spawnSync("git", ["pull", "--ff-only", remote, mainBranch], { cwd, encoding: "utf8" });
+        if (pullRes.status !== 0) {
+          console.warn(`[Git 警告] 同步 ${remote}/${mainBranch} 略過: ${(pullRes.stderr || "").trim()}`);
+        }
+      }
       stageFinalizePaths();
       const commitRes = spawnSync("git", ["commit", "-m", `docs(${nextId}): ${commitSubjectName} - 規格確認歸檔`], {
         cwd,
@@ -1026,13 +1109,17 @@ function finalizeReq(args) {
       if (commitRes.status === 0) {
         console.log(`[Git] 已直接於主分支 ${mainBranch} 建立提交完成。`);
         if (remote) {
-          pushBranchToRemote(cwd, remote, mainBranch);
+          const mainPushOk = pushBranchToRemote(cwd, remote, mainBranch);
+          if (!mainPushOk) {
+            process.exitCode = 1;
+          }
         }
       } else {
         const errMsg = (commitRes.stderr || commitRes.stdout || "").trim();
         console.warn(
           `[Git 警告] 主分支 ${mainBranch} 提交未建立（可能無變更或尚未設定 Git user.name / user.email）${errMsg ? `: ${errMsg}` : "。"}`
         );
+        process.exitCode = 1;
       }
     }
   } else {
@@ -1901,6 +1988,10 @@ function runMap(args = []) {
     fail("錯誤: --puml 與 --html 同時使用時不可指定單一 --output 路徑。");
     return;
   }
+  if (asPuml && asHtml && toStdout) {
+    fail("錯誤: --puml 與 --html 同時使用時不可搭配 --stdout。");
+    return;
+  }
 
   const riskMap = buildRiskMap(cwd);
   let focusResult = null;
@@ -1977,8 +2068,8 @@ Usage:
   sa-spec init [--full] [--hooks] [--lang zh-TW|en|zh-CN|ja|ko]
   sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]
   sa-spec revise --id REQ-001 [--no-branch]
-  sa-spec finalize --name <login|REQ-001> [--slug login] [--auto-merge | --pr | --no-merge] [--keep-branch]
-  sa-spec instructions [init|propose|analyze|commit|pdf] [--with-rules] [--json]
+  sa-spec finalize --name <login|REQ-001> [--slug login] [--auto-merge | --pr | --no-merge] [--keep-branch] [--skip-check]
+  sa-spec instructions [init|propose|analyze|commit|pdf|map] [--with-rules] [--json]
   sa-spec rules [name|all] [--list] [--json]
   sa-spec templates [name] [--lang <code>] [--list] [--json]
   sa-spec template <system-spec|req> [options]

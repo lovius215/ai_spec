@@ -50,7 +50,7 @@ function getDefaultRemote(cwd) {
 
 function fetchRemote(cwd, remote) {
   if (!remote) return false;
-  const res = spawnSync("git", ["fetch", remote], { cwd, encoding: "utf8" });
+  const res = spawnSync("git", ["fetch", "--prune", remote], { cwd, encoding: "utf8" });
   return res.status === 0;
 }
 

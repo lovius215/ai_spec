@@ -35,7 +35,7 @@ project/
     history.md
     uml/
       sequence.puml
-      sequence.puml
+      activity.puml
       wireframe.puml
     openapi.yaml
     db-schema.md

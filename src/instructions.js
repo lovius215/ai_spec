@@ -95,16 +95,16 @@ const STAGE_CONFIG = {
       "新需求執行 sa-spec new --name <name> [--slug <ascii-slug>] [--no-ui] 建立 project/<slug>/ 草稿目錄（內部使用 {{REQ_ID}} 佔位）；整理摘要、目標、初步流程與最多 3 個高影響待確認事項。"
     ],
     tasks: [
-      "說明本次提案任務目標、需求範圍與將建立的分支/草稿目錄",
-      "檢查目前分支與 Git remote，建立或沿用 feat/<slug> 分支並推送 remote",
-      "執行 sa-spec new --name <name> [--slug <ascii-slug>] 產出 {{REQ_ID}} 草稿骨架",
+      "說明本次提案任務目標、需求範圍與將建立／檢出的分支",
+      "新需求：執行 sa-spec new --name <name> [--slug <ascii-slug>] --branch [--no-ui] 建立 feat/<slug>（含遠端推送）、{{REQ_ID}} 草稿與風險預檢；既有修訂：執行 sa-spec revise --id REQ-xxx 從最新主分支建立 feat/REQ-xxx-<slug> 並重設待確認狀態",
+      "檢視自動輸出之關聯與風險檢查結果（必要時搭配 sa-spec map --focus）",
       "整理需求摘要、初步流程與最多 3 個待確認問題",
       "核對流程與業務檢查清單後請使用者確認方向"
     ],
     processChecklist: [
-      "已切換至專屬 feat/<slug> 分支，且若有 remote 已執行 git push -u 推送",
-      "草稿建於 project/<slug>/ 且內部統一使用 {{REQ_ID}} 佔位（尚未提前佔用 REQ-xxx 正式序號）",
-      "未修改 project/index.md 正式序號，亦未更動任何既有 REQ-* 目錄",
+      "新需求已切換至專屬 feat/<slug> 分支，或既有修訂已從最新主分支切出 feat/REQ-xxx-<slug>，若有 remote 已推送",
+      "新需求草稿建於 project/<slug>/ 且統一使用 {{REQ_ID}} 佔位；既有修訂僅修改目標 project/REQ-xxx-<slug>/ 並保留原編號",
+      "未修改 project/index.md 正式序號，亦未更動任何未授權的既有 REQ-* 目錄",
       "產出文件 100% 使用鎖定專案語言（技術術語保留原生英文）"
     ],
     businessChecklist: [
@@ -134,7 +134,7 @@ const STAGE_CONFIG = {
       "優先檢視下方「跨需求輕量影響索引 (impactIndex)」過濾出 API Paths、DB Tables 重疊或領域相關的 REQ-* 目錄，再讀取這些相關需求與 project/index.md、project/system-spec.md 進行語意衝突分析（避免無差別全量讀取）。",
       "若發現衝突：列出衝突需求編號與檔案、原因、影響範圍及最多 3 個待釐清問題，立即停止產出設計文件且不修改既有需求。",
       "若無衝突：以鎖定語言產出 SRS、uml/*.puml（每檔單一 @start...@end；涉及 UI 必產出 PlantUML Salt uml/wireframe.puml；純後端在 handoff.md 標註「無 UI 介面需求」）、OpenAPI YAML、DB Schema、Handoff 草稿、system-spec 更新建議與未修改其他需求聲明；此階段不可直接寫入 project/system-spec.md。",
-      "風險門檻 Subagent 審查：若 riskMap 判定為 LOW 風險且無跨需求碰撞，由主對話依雙重 Checklists 自行檢查即可（0 額外 Token）；僅當 riskMap 判定為 HIGH 風險或關聯需求 >= 3 個且執行環境支援 Subagent 時，派 1 個唯讀審查 Subagent 只讀相關 REQ-* 與本次草稿做反方挑錯（查語意衝突、遺漏例外流程、權限漏洞與契約不一致）。"
+      "風險門檻 Subagent 審查：若 riskMap 判定為 LOW 或 MEDIUM 風險且關聯需求 < 3 個，由主對話依雙重 Checklists 自行審查即可（0 額外 Token）；僅當 riskMap 判定為 HIGH 風險或關聯需求 >= 3 個且執行環境支援 Subagent 時，派 1 個唯讀審查 Subagent 只讀相關 REQ-* 與本次草稿做反方挑錯（查語意衝突、遺漏例外流程、權限漏洞與契約不一致）。"
     ],
     tasks: [
       "說明本次分析任務目標、檢視對象與預期交付文件",
@@ -163,17 +163,17 @@ const STAGE_CONFIG = {
     recommendedRules: ["history", "system-spec", "review", "estimation", "file-style"],
     recommendedTemplates: ["history", "index", "system-spec"],
     steps: [
-      "若有設定 Git remote，先執行 git push -u <remote> <branch> 與 git fetch <remote> 同步遠端狀態。",
-      "執行 sa-spec finalize --name <slug-or-REQ-xxx>：新需求自動向主分支（main/master 與遠端主分支）查詢最新可用序號定號 REQ-xxx；若為主分支既有 REQ-xxx 修訂則自動保留原編號。",
-      "依使用者確認內容更新 project/system-spec.md，補齊 handoff.md 11 項必要章節與 history.md（未經確認不可標示「已審核」）。",
-      "預設 auto-merge 模式會建立 commit、切回主分支合併、推送主分支至 remote，並自動刪除本機與遠端 feature 分支（若遠端主分支受保護推送失敗，則自動退回並保留 feature 分支改走 PR；若需強制 PR 模式可加 --pr / --no-merge 或設 合併策略：pr）。"
+      "先確認已獲使用者明確同意後，才可將 srs.md / handoff.md / db-schema.md 狀態改為「已審核」，並依確認內容更新 project/system-spec.md、補齊 handoff.md 11 項必要章節與 history.md（未經確認不可標示「已審核」）。",
+      "於定號合併前執行 sa-spec check --strict 通過前置品質閘門（交付物齊全、單檔單圖、契約一致、已審核無待補充 / TBD）。",
+      "執行 sa-spec finalize --name <slug-or-REQ-xxx>：若有 Git remote 先推分支並 fetch --prune 遠端狀態；新需求自動向主分支（main/master 與遠端主分支）查詢最新可用序號定號 REQ-xxx 並替換 {{REQ_ID}}，既有 REQ-xxx 修訂則自動保留原編號，同時更新 project/index.md 與既有 mindmap.puml。",
+      "預設 auto-merge 模式會在工作區乾淨後自動建立 commit、切回主分支合併、推送主分支至 remote，並自動刪除本機與遠端 feature 分支（若遠端主分支受保護推送失敗，則自動退回並保留 feature 分支改走 PR；若需強制 PR 模式可加 --pr / --no-merge 或設 合併策略：pr）。"
     ],
     tasks: [
       "說明本次歸檔任務目標、確認版本狀態與預期 Git 操作",
-      "確認使用者已審核無誤後，推送 feature 分支並 fetch 遠端最新狀態",
-      "執行 sa-spec finalize --name <slug> 完成 REQ-xxx 定號、替換 {{REQ_ID}} 與索引更新",
-      "執行 sa-spec check --strict 驗證交付物與索引同步",
-      "核對流程與業務檢查清單後回報歸檔序號、commit 與遠端同步結果"
+      "確認使用者已同意後，更新文件為已審核並寫入已確認的 project/system-spec.md、handoff.md 與 history.md",
+      "先執行 sa-spec check --strict 通過歸檔前檢查（確保無缺漏與未補充佔位）",
+      "執行 sa-spec finalize --name <slug-or-REQ-xxx> 完成 remote 同步、REQ-xxx 定號、提交與自動合併／清理分支",
+      "最後再次執行 sa-spec check --strict 驗證歸檔與索引同步，並核對雙重檢查清單後回報結果"
     ],
     processChecklist: [
       "已先推 feature 分支並 fetch 遠端，由主分支最新序號定號，無 {{REQ_ID}} 殘留",

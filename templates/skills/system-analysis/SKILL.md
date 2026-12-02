@@ -1,6 +1,6 @@
 ---
 name: system-analysis
-description: 用 init、propose、analyze、commit、pdf 五個指令流程整理需求，並產出 SRS、UML、OpenAPI、DB Schema、PDF。
+description: 用 init、propose、analyze、commit、pdf、map 六個指令流程整理需求，並產出 SRS、UML、OpenAPI、DB Schema、PDF。
 ---
 
 # System Analysis Skill
@@ -114,7 +114,7 @@ description: 用 init、propose、analyze、commit、pdf 五個指令流程整�
 
 ### 風險門檻 Subagent 審查（節省 Token 原則）
 
-- **LOW 風險／獨立需求**：由主對話依「流程上＋業務上檢查清單」自行審查，**不派發 Subagent**。
+- **LOW / MEDIUM 風險（且關聯需求 < 3 個）**：由主對話依「流程上＋業務上檢查清單」自行審查，**不派發 Subagent**。
 - **HIGH 風險 或 關聯需求 ≥ 3 個**（依 `sa-spec map` / `riskMap` 判定）：若目前 AI 工具支援 Subagent，派發 **1 個唯讀審查 Subagent**，只讀取 `sa-spec map --focus` 篩選出的相關 `REQ-*` 與本次草稿，專門執行反方挑錯（檢查語意衝突、遺漏例外流程、權限漏洞與契約不一致）；若環境不支援 Subagent，則由主對話自行執行此深層審查。
 
 ## commit 歸檔
