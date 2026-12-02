@@ -24,15 +24,16 @@
 
 > **完整示例项目**：参考 [`examples/basic-login/`](examples/basic-login/)（包含已审核需求 `REQ-001-user-login`、冲突草稿 `passwordless-login` 与 [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)，可直接运行 `sa-spec check --strict` 与 `sa-spec impact --json` 实测）。
 
-AI 工作流使用五个标准指令（支持简写别名）：
+日常在终端机只需要 **`sa-spec init`** 与 **`sa-spec upgrade`**，其余操作全部在 AI Chat 中使用以下 **6 个简写**触发：
 
 | 标准指令 | 简写 | 阶段 | 说明 |
 |---|---|---|---|
 | `spec:init` | `sci` | 初始化 | 加载 `AGENTS.md` 与 CLI 内置规范（`sa-spec instructions init`），并锁定项目主要语言。 |
-| `spec:propose` | `scp` | 提出需求 | 整理需求摘要、目标、初步流程与待确认事项，不修改已有规格。 |
-| `spec:analyze` | `sca` | 分析与起草 | 检查新需求是否与既有需求、API、DB 发生冲突；无冲突才产出 SRS、UML、OpenAPI 与 DB Schema 草案。 |
-| `spec:commit` | `scc` | 确认归档 | 用户确认后正式定号归档，更新索引与系统总表，并自动创建本地 Git commit。 |
+| `spec:propose` | `scp` | 提出／修订需求 | 提出新需求或修订既有 `REQ-xxx`（自动开分支、推 remote 并运行风险预检）。 |
+| `spec:analyze` | `sca` | 分析与起草 | 通过 `impact` / `riskMap` 过滤冲突，无冲突后产出 SRS、UML、OpenAPI 与 DB Schema 草案。 |
+| `spec:commit` | `scc` | 确认归档 | 正式定号归档，更新索引、自动合并回主分支并清理 feature 分支。 |
 | `spec:pdf` | `spd` | 导出 PDF | 将指定的 `.md` 文件或需求目录（如 `REQ-001`）一键导出为 PDF 规格说明书。 |
+| `spec:map` | `spm` | 关联风险检查与修正 | 平时于 `scp`/`sca`/`scc` 自动执行；也可在对话中随时 `spm` 重检 1-hop/2-hop 风险并修正。 |
 
 每个归档的需求固定包含一个独立完整的文件夹：
 
@@ -98,15 +99,24 @@ sa-spec --version
 
 ---
 
-## CLI 指令一览
+## CLI 指令（日常只需 `init` 与 `upgrade`）
+
+用户在终端机**只需运行这 2 个指令**，其余草稿、修订、定号、风险脑图与校验指令均由 AI Chat 在后台自动调用：
 
 | 指令 | 说明 |
 |---|---|
 | `sa-spec init [--full] [--hooks] [--lang <lang>]` | 初始化干净的工作区骨架，不在项目目录暴露 `skills/` 与 `rules/`（`--full` 仅作兼容保留；`--hooks` 可一并安装 Git `pre-commit` 护栏；支持 5 种语言）。 |
+| `sa-spec upgrade [--dry-run] [--keep-legacy]` | 更新 `AGENTS.md`，自动移除旧版套件托管的 `skills/` 与 `rules/`（保留自定义文件与原语言），并迁移旧版 `uml.puml`。别名：`sa-spec update`。 |
+
+<details>
+<summary>进阶：AI 后台调用与 CI 用 CLI 指令（日常免手打）</summary>
+
+| 指令 | 说明 |
+|---|---|
 | `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | 创建需求模板文件夹（中文/日文/韩文请搭配 `--slug <ascii-slug>`；`--no-ui` 创建纯后端无 UI 规格）。省略 `--id` 时启用多人草稿分支（`feat/<slug>`）。 |
 | `sa-spec revise --id REQ-001 [--no-branch]` | 针对已归档需求从最新主分支新开修订分支 `feat/REQ-001-<slug>`（自动推上 remote、将状态重置为 `待确认` 并保留原 `REQ-001` 编号不跳号）。 |
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 将草稿定号归档（或保留既有 `REQ-xxx` 修订编号），默认自动合并回主分支、推送并删除已合并 feature 分支（若远端主分支受保护推送失败则自动退回保留分支；走 PR 请加 `--pr` 或设 `合并策略：pr`）。 |
-| `sa-spec instructions [stage] [--with-rules] [--json]` | 输出当前工作区上下文、语言强制规范、阶段步骤与内置完整分析规范（`init` / `propose` / `analyze` / `commit` / `pdf`）。 |
+| `sa-spec instructions [stage] [--with-rules] [--json]` | 输出当前工作区上下文、语言强制规范、阶段步骤与内置完整分析规范（`init` / `propose` / `analyze` / `commit` / `pdf` / `map`）。 |
 | `sa-spec rules [name\|all] [--list] [--json]` | 读取或列出套件内置补充规则文档。 |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 读取或列出按项目语言或 `--lang` 本地化的文档与 PlantUML 模板。 |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 将指定 `.md` 或需求（`REQ-001`）合并或拆分导出为 PDF（或 `--html` 导出不依赖浏览器的独立 HTML；默认仅使用本机 `plantuml`）。 |
@@ -117,7 +127,8 @@ sa-spec --version
 | `sa-spec hooks [install\|remove\|status] [--force]` | 安装、移除或查看 Git `pre-commit` hook（提交前自动运行 `sa-spec check --strict`，并保护现有自定义 hook）。 |
 | `sa-spec status` | 查看系统规格与需求总览状态。 |
 | `sa-spec doctor` | 诊断工作区环境与必要文件依赖。 |
-| `sa-spec upgrade [--dry-run] [--keep-legacy]` | 更新 `AGENTS.md`，自动移除旧版套件托管的 `skills/` 与 `rules/`（保留自定义文件与原语言），并迁移旧版 `uml.puml`。别名：`sa-spec update`。 |
+
+</details>
 
 > **CLI 确定性保证 vs. AI 规范约束**：CLI 确定性负责文件结构、编号唯一性、索引同步、OpenAPI/YAML/PlantUML 语法预检、跨文件契约比对、已审核占位内容拦截与多需求范围锁定；业务语义冲突判断（优先用 `sa-spec impact` 过滤相关需求）与双重检查清单由 AI 规范指引执行。
 

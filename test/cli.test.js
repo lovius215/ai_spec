@@ -1600,14 +1600,14 @@ test("#28 instructions, rules, SKILL, and localized AGENTS enforce task brief, t
     assert.equal(overviewJsonRes.status, 0, overviewJsonRes.stderr);
     const overview = JSON.parse(overviewJsonRes.stdout);
     assert.ok(Array.isArray(overview.executionProtocol) && overview.executionProtocol.length >= 3);
-    assert.equal(overview.stages.length, 5);
+    assert.equal(overview.stages.length, 6);
     for (const s of overview.stages) {
       assert.ok(Array.isArray(s.tasks) && s.tasks.length > 0, `${s.stage} missing tasks`);
       assert.ok(Array.isArray(s.processChecklist) && s.processChecklist.length > 0, `${s.stage} missing processChecklist`);
       assert.ok(Array.isArray(s.businessChecklist) && s.businessChecklist.length > 0, `${s.stage} missing businessChecklist`);
     }
 
-    for (const stageName of ["init", "propose", "analyze", "commit", "pdf"]) {
+    for (const stageName of ["init", "propose", "analyze", "commit", "pdf", "map"]) {
       const stageJsonRes = runCli(tmpDir, ["instructions", stageName, "--json"]);
       assert.equal(stageJsonRes.status, 0, stageJsonRes.stderr);
       const parsed = JSON.parse(stageJsonRes.stdout);
@@ -2597,6 +2597,25 @@ test("#37 sa-spec map: 1-hop/2-hop blast radius, FK & REQ-ref edges, risk scorin
     assert.equal(exampleMapRes.status, 0, exampleMapRes.stderr);
     const exampleMap = JSON.parse(exampleMapRes.stdout);
     assert.equal(exampleMap.summary.highRiskCount, 2);
+
+    // 6. spec:map (spm) AI Chat shorthand works via instructions & appears in SKILL / all localized AGENTS
+    const instSpm = runCli(tmpDir, ["instructions", "spm", "--json"]);
+    assert.equal(instSpm.status, 0, instSpm.stderr);
+    const spmParsed = JSON.parse(instSpm.stdout);
+    assert.equal(spmParsed.stage, "map");
+    assert.equal(spmParsed.command, "spec:map (spm)");
+    assert.ok(spmParsed.riskMap && spmParsed.riskMap.summary.totalRequirements === 4);
+
+    const instSpecMap = runCli(tmpDir, ["instructions", "spec:map", "--json"]);
+    assert.equal(instSpecMap.status, 0, instSpecMap.stderr);
+    assert.equal(JSON.parse(instSpecMap.stdout).stage, "map");
+
+    const { buildLocalizedAgentsMarkdown } = require("../src/i18n");
+    for (const lang of ["zh-TW", "en", "zh-CN", "ja", "ko"]) {
+      const agentsMd = buildLocalizedAgentsMarkdown(lang, path.resolve(__dirname, "..", "templates"));
+      assert.match(agentsMd, /spec:map/);
+      assert.match(agentsMd, /spm/);
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

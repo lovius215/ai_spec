@@ -6,7 +6,7 @@
 
 本專案採用 `@loviusc/sa-spec` CLI 內建規範架構，**使用者初始化的規格專案目錄內不保留 `skills/` 與 `rules/` 資料夾**，所有完整規則與範本均由全域安裝的 `sa-spec` CLI 動態提供。執行任務前請先執行以下指令取得最新上下文與規範：
 
-- `sa-spec instructions <init|propose|analyze|commit|pdf> [--with-rules] [--json]`：取得目前工作區狀態、該階段執行步驟與完整分析規範。
+- `sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]`：取得目前工作區狀態、該階段執行步驟與完整分析規範。
 - `sa-spec rules [name|all] [--list] [--json]`：讀取內建補充規則（`spec`、`uml-style`、`wireframe`、`db-table`、`estimation`、`system-spec`、`file-style`、`history`、`review`）。
 - `sa-spec templates [name] [--lang <code>] [--list] [--json]`：讀取內建規格範本（`srs`、`openapi`、`db-schema`、`handoff`、`history`、`uml-sequence`、`uml-wireframe`、`system-spec`、`index`）。
 
@@ -23,15 +23,16 @@
 
 # 指令流程
 
-使用五個指令，並支援簡寫別名（兩者等價）：
+使用六個 AI Chat 指令，並支援簡寫別名（兩者等價；日常終端機只需 `sa-spec init` 與 `sa-spec upgrade`）：
 
 | 指令 | 簡寫 | 用途 | 規則 |
 |---|---|---|---|
 | `spec:init` | `sci` | 初始化 | 執行 `sa-spec instructions init` 載入內建完整規範與必要規則，確認 `project/` 結構與語言設定是否存在。 |
-| `spec:propose` | `scp` | 提出需求 | 新需求自動建立並切換至專屬 feature 分支（`feat/<slug>`，非 ASCII 名稱搭配 `--slug <ascii-slug>`）並建立草稿目錄 `project/<slug>/`（內部使用 `{{REQ_ID}}` 佔位）；若為修改已歸檔需求則執行 `sa-spec revise --id REQ-xxx` 建立 `feat/REQ-xxx-<slug>` 分支直接修訂該目錄（保留原編號）。若有設定 Git remote 則自動將分支推上 remote。 |
-| `spec:analyze` | `sca` | 分析與起草 | 先透過 `sa-spec impact` 過濾相關需求並檢查是否與 `project/` 內既有需求衝突；無衝突才產出 SRS、UML、OpenAPI、DB Schema 草稿；有衝突則只列出衝突與待釐清問題，待使用者釐清後再次執行 `spec:analyze`（或 `sca`）。 |
+| `spec:propose` | `scp` | 提出／修訂需求 | 新需求自動建立並切換至專屬 feature 分支（`feat/<slug>`，非 ASCII 名稱搭配 `--slug <ascii-slug>`）並建立草稿目錄 `project/<slug>/`（內部使用 `{{REQ_ID}}` 佔位）；若為修改已歸檔需求（如 `scp REQ-001 ...`）則自動執行 `sa-spec revise --id REQ-xxx` 建立 `feat/REQ-xxx-<slug>` 分支直接修訂該目錄（保留原編號）。若有設定 Git remote 則自動推上 remote，並自動執行關聯與風險預檢。 |
+| `spec:analyze` | `sca` | 分析與起草 | 先透過 `sa-spec impact` 與 `riskMap` 過濾相關需求並檢查是否與 `project/` 內既有需求衝突；無衝突才產出 SRS、UML、OpenAPI、DB Schema 草稿；有衝突則只列出衝突與待釐清問題，待使用者釐清後再次執行 `spec:analyze`（或 `sca`）。 |
 | `spec:commit` | `scc` | 確認歸檔 | 只把使用者已確認的版本歸檔到該需求資料夾；執行 `sa-spec finalize --name <slug-or-REQ-xxx> [--auto-merge \| --pr \| --no-merge] [--keep-branch]`：若有 Git remote 先推分支並 fetch 遠端最新狀態，向主分支查詢可用序號定號（`REQ-xxx`；既有需求修訂保留原編號）、替換佔位符並更新 `project/index.md`、`project/system-spec.md` 與 `history.md`。預設為 `auto-merge` 模式：自動切回主分支合併、推送主分支並刪除已合併 feature 分支（若遠端主分支受保護推送失敗，自動退回保留分支改走 PR；若需 PR 模式可加 `--pr` 或設 `合併策略：pr`）。 |
 | `spec:pdf` | `spd` | 匯出 PDF | 呼叫 `sa-spec pdf <target> [--split] [--online-uml \| --no-uml-render] [--output <path>]`（或 `--all`），將指定 `.md` 或需求目錄（如 `REQ-001`）匯出 PDF（預設不將 `.puml` 傳送至公開 PlantUML 網路伺服器；僅使用本機 `plantuml` 或加 `--online-uml` / 自建 `SA_SPEC_PLANTUML_SERVER` 轉繪 SVG）。 |
+| `spec:map` | `spm` | 關聯風險檢查與修正 | 平時於 `scp` / `sca` / `scc` 自動執行；在 AI Chat 呼叫 `spm`（可帶目標如 `spm REQ-001`）時，執行 `sa-spec map` 重新檢查 1-hop / 2-hop 爆炸半徑與風險並修正不一致後，再跑 `sa-spec check --strict` 驗證。 |
 
 # 重要限制
 

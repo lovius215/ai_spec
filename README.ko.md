@@ -24,15 +24,16 @@ OpenSpec, Claude Code, OpenAI Codex, Gemini CLI 등 코드 생성 AI 도구가 �
 
 > **예제 프로젝트**: [`examples/basic-login/`](examples/basic-login/)에서 승인 완료된 요구사항(`REQ-001-user-login`), 충돌 초안(`passwordless-login`), [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)를 확인할 수 있으며, `sa-spec check --strict` 및 `sa-spec impact --json`을 바로 실행해 볼 수 있습니다.
 
-AI 워크플로는 5가지 표준 명령어(별칭 지원)를 기반으로 동작합니다:
+일상 작업에서 터미널에는 **`sa-spec init`** 과 **`sa-spec upgrade`** 두 가지만 필요하며, 나머지는 AI Chat에서 아래 **6개 단축키**로 실행합니다:
 
 | 표준 명령어 | 별칭 | 단계 | 설명 |
 |---|---|---|---|
 | `spec:init` | `sci` | 초기화 | `AGENTS.md`와 CLI 내장 규범(`sa-spec instructions init`)을 로드하고 프로젝트 언어를 확정합니다. |
-| `spec:propose` | `scp` | 요구사항 제안 | 기존 사양을 변경하지 않고 목표, 요약, 초기 흐름 및 미확인 사항을 정리합니다. |
-| `spec:analyze` | `sca` | 분석 및 초안 작성 | 기존 요구사항, API, DB와의 충돌 여부를 검사하고, 문제가 없을 때만 SRS, UML, OpenAPI, DB Schema 초안을 작성합니다. |
-| `spec:commit` | `scc` | 확인 및 보관 | 사용자가 승인한 버전을 정식 번호로 보관하고, 인덱스를 갱신하며 로컬 Git 커밋을 생성합니다. |
+| `spec:propose` | `scp` | 제안 및 수정 | 신규 요구사항 제안 또는 기존 `REQ-xxx` 수정(브랜치 생성·push·리스크 사전 점검 자동 실행). |
+| `spec:analyze` | `sca` | 분석 및 초안 작성 | `impact` / `riskMap`으로 충돌 여부를 검사하고 SRS, UML, OpenAPI, DB Schema 초안을 작성합니다. |
+| `spec:commit` | `scc` | 확인 및 보관 | 승인된 버전을 아카이빙하고 메인 브랜치 자동 병합·push·feature 브랜치 삭제를 수행합니다. |
 | `spec:pdf` | `spd` | PDF 내보내기 | 지정한 `.md` 파일이나 요구사항 폴더(`REQ-001` 등)를 PDF 사양서로 변환합니다. |
+| `spec:map` | `spm` | 연관·리스크 재점검 | 평소 `scp`/`sca`/`scc`에서 자동 실행되며, 채팅에서 `spm`을 호출해 1-hop/2-hop 영향을 재점검·수정할 수 있습니다. |
 
 보관된 각 요구사항은 독립적이고 완전한 폴더로 구성됩니다:
 
@@ -98,15 +99,24 @@ sa-spec --version
 
 ---
 
-## CLI 명령어 안내
+## CLI 명령어 (일상에서는 `init`과 `upgrade`만 사용)
+
+일상적인 터미널 작업에는 **`sa-spec init`** 과 **`sa-spec upgrade`** 두 가지만 사용하며, 나머지 명령은 AI Chat(`sci` / `scp` / `sca` / `scc` / `spd` / `spm`)이나 CI에서 자동으로 호출됩니다:
 
 | 명령어 | 설명 |
 |---|---|
 | `sa-spec init [--full] [--hooks] [--lang <lang>]` | 프로젝트 디렉토리에 `skills/`·`rules/`를 노출하지 않고 깔끔한 워크스페이스 골격을 생성합니다 (`--full`은 하위 호환용, `--hooks`로 Git `pre-commit` 가드레일 설치, 5개 언어 지원). |
+| `sa-spec upgrade [--dry-run] [--keep-legacy]` | `AGENTS.md`를 업데이트하고 구버전 패키지 관리 `skills/`·`rules/`를 삭제(사용자 정의 파일 및 언어 설정 보존)하며 구버전 `uml.puml`을 마이그레이션합니다. 별칭: `sa-spec update`. |
+
+<details>
+<summary>고급: AI 내부 호출 및 CI용 CLI 명령어</summary>
+
+| 명령어 | 설명 |
+|---|---|
 | `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | 요구사항 템플릿을 생성합니다(비 ASCII 이름은 `--slug <ascii-slug>`, `--no-ui`는 백엔드 전용). `--id` 생략 시 `feat/<slug>` 초안 브랜치로 시작합니다. |
 | `sa-spec revise --id REQ-001 [--no-branch]` | 확정된 요구사항 수정을 위해 최신 메인 브랜치에서 `feat/REQ-001-<slug>` 브랜치를 생성합니다(remote 자동 push, 상태를 확인 대기로 초기화하고 기존 `REQ-001` 번호 유지). |
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 번호를 확정하고(수정 시 기존 `REQ-xxx` 유지) 기본값으로 메인 브랜치 자동 병합·push 후 feature 브랜치를 삭제합니다(메인 브랜치 보호 시 자동 복구 후 브랜치 유지; PR 모드는 `--pr` 지정). |
-| `sa-spec instructions [stage] [--with-rules] [--json]` | 현재 워크스페이스 상태, 언어 지시문 및 단계별 내장 분석 규범을 출력합니다. |
+| `sa-spec instructions [stage] [--with-rules] [--json]` | 현재 워크스페이스 상태, 언어 지시문 및 단계별 내장 분석 규범을 출력합니다(`init` / `propose` / `analyze` / `commit` / `pdf` / `map`). |
 | `sa-spec rules [name\|all] [--list] [--json]` | 패키지에 내장된 보조 규칙 문서를 조회하거나 목록을 출력합니다. |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 프로젝트 언어 또는 `--lang`에 맞춰 현지화된 문서 및 PlantUML 템플릿을 조회합니다. |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 지정한 `.md` 또는 요구사항(`REQ-001`)을 PDF로 변환합니다(`--html`로 브라우저 없는 독립 HTML 출력 지원, 기본값은 로컬 `plantuml`만 사용). |
@@ -117,7 +127,8 @@ sa-spec --version
 | `sa-spec hooks [install\|remove\|status] [--force]` | 커밋 전 `sa-spec check --strict`를 자동 실행하는 Git `pre-commit` hook을 설치·제거·조회합니다(기존 커스텀 hook 보호). |
 | `sa-spec status` | 요구사항 및 시스템 사양 현황을 확인합니다. |
 | `sa-spec doctor` | 워크스페이스 무결성 및 필수 의존 파일을 진단합니다. |
-| `sa-spec upgrade [--dry-run] [--keep-legacy]` | `AGENTS.md`를 업데이트하고 구버전 패키지 관리 `skills/`·`rules/`를 삭제(사용자 정의 파일 및 언어 설정 보존)하며 구버전 `uml.puml`을 마이그레이션합니다. 별칭: `sa-spec update`. |
+
+</details>
 
 > **CLI 결정적 보장 vs. AI 가이드라인**: CLI는 파일 구조, 번호 유일성, 인덱스 동기화, OpenAPI/YAML/PlantUML 구문 검사, 문서 간 정합성, 승인 완료 플레이스홀더 차단, 범위 잠금을 결정적으로 강제합니다. 비즈니스 의미 충돌 분석(`sa-spec impact`로 선별 후 조회)과 체크리스트는 AI 워크플로 규범으로 작동합니다.
 

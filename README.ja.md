@@ -24,15 +24,16 @@ OpenSpec、Claude Code、OpenAI Codex、Gemini CLI などの AI 開発ツール�
 
 > **サンプルプロジェクト**：[`examples/basic-login/`](examples/basic-login/) に承認済み要件（`REQ-001-user-login`）・競合ドラフト（`passwordless-login`）・[`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md) を収録しています（`sa-spec check --strict` / `sa-spec impact --json` をそのまま試せます）。
 
-AI ワークフローは 5 つの標準コマンド（エイリアス対応）で動作します：
+日常的にターミナルで使うのは **`sa-spec init`** と **`sa-spec upgrade`** の 2 つだけです。それ以外は AI Chat で以下の **6 つの略称**から実行します：
 
 | コマンド | エイリアス | 目的 | 説明 |
 |---|---|---|---|
 | `spec:init` | `sci` | 初期化 | `AGENTS.md` と CLI 組み込みルール（`sa-spec instructions init`）を読み込み、言語設定を確定します。 |
-| `spec:propose` | `scp` | 要件提案 | 既存の仕様を変更せず、目的・概要・初期フロー・確認事項を整理します。 |
-| `spec:analyze` | `sca` | 分析と起草 | 既存の要件、API、DB スキーマとの競合をチェックし、問題がなければ SRS、UML、OpenAPI、DB スキーマのドラフトを作成します。 |
-| `spec:commit` | `scc` | 確認と保存 | ユーザーが承認したバージョンを正式に採番・保存し、インデックスを更新して Git コミットを作成します。 |
+| `spec:propose` | `scp` | 提案・改訂 | 新規要件の起票または既存 `REQ-xxx` の改訂（ブランチ作成・push・リスク事前チェックを自動実行）。 |
+| `spec:analyze` | `sca` | 分析と起草 | `impact` / `riskMap` で競合をチェックし、SRS、UML、OpenAPI、DB スキーマのドラフトを作成します。 |
+| `spec:commit` | `scc` | 確認と保存 | 承認済み版を正式採番・保存し、主ブランチへ自動マージ・push・feature ブランチ削除を実行します。 |
 | `spec:pdf` | `spd` | PDF 出力 | 指定した `.md` ファイルまたは要件ディレクトリ（`REQ-001` など）を PDF 仕様書として出力します。 |
+| `spec:map` | `spm` | 関連・リスク再検証 | 通常は `scp`/`sca`/`scc` で自動実行。チャットで `spm` を呼ぶと 1-hop/2-hop 影響を再検証し修正できます。 |
 
 各要件フォルダーには以下の標準成果物が生成されます：
 
@@ -98,15 +99,24 @@ sa-spec --version
 
 ---
 
-## CLI コマンド一覧
+## CLI コマンド（日常は `init` と `upgrade` のみ）
+
+日常的にターミナルで実行するのは **`sa-spec init`** と **`sa-spec upgrade`** の 2 つだけです。下記その他のコマンドは AI Chat（`sci` / `scp` / `sca` / `scc` / `spd` / `spm`）や CI から内部実行されます：
 
 | コマンド | 説明 |
 |---|---|
 | `sa-spec init [--full] [--hooks] [--lang <lang>]` | `skills/` や `rules/` をプロジェクトに出力せずクリーンな骨格を初期化します（`--full` は互換用・`--hooks` で Git `pre-commit` ガードレールも導入・5 言語対応）。 |
+| `sa-spec upgrade [--dry-run] [--keep-legacy]` | `AGENTS.md` を更新し、旧版パッケージ管理下の `skills/`・`rules/` を削除（独自ファイルと言語は保持）し、旧 `uml.puml` を移行します。別名：`sa-spec update`。 |
+
+<details>
+<summary>詳細：AI 内部呼び出し・CI 向け CLI コマンド</summary>
+
+| コマンド | 説明 |
+|---|---|
 | `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | 要件テンプレートを作成します（非 ASCII 名には `--slug <ascii-slug>`、`--no-ui` でバックエンド専用を作成）。`--id` 省略時は `feat/<slug>` ドラフトで開始します。 |
 | `sa-spec revise --id REQ-001 [--no-branch]` | 確定済み要件の改訂ブランチ `feat/REQ-001-<slug>` を最新主ブランチから作成（remote へ自動 push、承認状態を保留へ戻し元の `REQ-001` 番号を維持）。 |
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 要件を正式採番（改訂時は元の `REQ-xxx` を維持）し、既定で主ブランチへ自動マージ・push・feature ブランチ削除を実行します（主ブランチ保護時は自動退避してブランチを保持；PR 運用時は `--pr` を指定）。 |
-| `sa-spec instructions [stage] [--with-rules] [--json]` | 現在のワークスペース状態、言語指示ディレクティブ、各段階の組み込み規範を出力します。 |
+| `sa-spec instructions [stage] [--with-rules] [--json]` | 現在のワークスペース状態、言語指示ディレクティブ、各段階の組み込み規範を出力します（`init` / `propose` / `analyze` / `commit` / `pdf` / `map`）。 |
 | `sa-spec rules [name\|all] [--list] [--json]` | パッケージに組み込まれた補助ルールの一覧表示または内容参照を行います。 |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | プロジェクト言語または `--lang` に合わせてローカライズされたテンプレートを表示します。 |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 指定した `.md` または要件（`REQ-001`）を PDF 出力します（`--html` でブラウザ不要のスタンドアロン HTML 出力も可・デフォルトはローカル `plantuml` のみ）。 |
@@ -117,7 +127,8 @@ sa-spec --version
 | `sa-spec hooks [install\|remove\|status] [--force]` | コミット前に `sa-spec check --strict` を自動実行する Git `pre-commit` hook を導入・削除・確認します（既存のカスタム hook は保護）。 |
 | `sa-spec status` | 要件とシステム仕様の概要ステータスを表示します。 |
 | `sa-spec doctor` | ワークスペースの依存関係と整合性を診断します。 |
-| `sa-spec upgrade [--dry-run] [--keep-legacy]` | `AGENTS.md` を更新し、旧版パッケージ管理下の `skills/`・`rules/` を削除（独自ファイルと言語は保持）し、旧 `uml.puml` を移行します。別名：`sa-spec update`。 |
+
+</details>
 
 > **CLI の確定的保証 vs. AI ガイドライン**：CLI はファイル構成・番号一意性・索引同期・OpenAPI/YAML/PlantUML 構文検査・ドキュメント間整合性・承認済みプレースホルダー遮断・スコープロックを決定的に検証します。業務上の意味的競合分析（`sa-spec impact` で事前絞り込み）とチェックリストは AI 規範として運用されます。
 

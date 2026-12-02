@@ -38,7 +38,10 @@ const STAGE_ALIASES = {
   "spec:commit": "commit",
   pdf: "pdf",
   spd: "pdf",
-  "spec:pdf": "pdf"
+  "spec:pdf": "pdf",
+  map: "map",
+  spm: "map",
+  "spec:map": "map"
 };
 
 const EXECUTION_PROTOCOL = [
@@ -208,6 +211,33 @@ const STAGE_CONFIG = {
     businessChecklist: [
       "匯出的文件為使用者指定的正確需求版本（草稿或已定號 REQ-xxx）",
       "整包合併內容與圖表章節齊全，可作為對外或跨團隊審閱交付物"
+    ]
+  },
+  map: {
+    stage: "map",
+    command: "spec:map (spm)",
+    summary: "自動或在 AI Chat 重新檢查全專案關聯與風險心智圖，並針對高風險或契約不一致處進行修正。",
+    recommendedRules: ["spec", "review", "db-table"],
+    recommendedTemplates: ["srs", "openapi", "db-schema", "handoff"],
+    steps: [
+      "執行 sa-spec map --json（若使用者指定特定需求、資料表或 API，加上 --focus <target>）取得最新 1-hop 直接影響、2-hop 連鎖爆炸半徑與紅/黃/綠風險評級。",
+      "視需要產生視覺化輸出：執行 sa-spec map --puml（產生 project/mindmap.puml）或 sa-spec map --html（產生互動式 project/risk-map.html）。",
+      "檢視高/中風險原因（共用 API、共用資料表、外鍵相依、2-hop 波及），比對相關需求的 srs.md、openapi.yaml、db-schema.md 與 handoff.md，修正不一致或補齊遺漏依賴後，執行 sa-spec check --strict 驗證。"
+    ],
+    tasks: [
+      "說明本次關聯與風險檢查範圍（全專案或特定 --focus 目標）",
+      "執行 sa-spec map [--focus <target>] --json 重新計算 1-hop / 2-hop 影響與風險",
+      "核對高/中風險原因與跨需求契約一致性，必要時修正規格或補齊依賴",
+      "執行 sa-spec check --strict 驗證修正結果並核對雙重檢查清單"
+    ],
+    processChecklist: [
+      "已取得最新 sa-spec map 計算結果（未憑記憶猜測關聯）",
+      "若僅查閱或修正單一需求分支，未誤改其他未授權 REQ-* 目錄",
+      "修正後已執行 sa-spec check --strict 通過驗證"
+    ],
+    businessChecklist: [
+      "所有 HIGH / MEDIUM 風險原因（共用 API、共用 Table、FK、2-hop 波及）皆已評估或納入修正",
+      "上下游依賴需求的 API 契約、DB 欄位與驗收條件保持一致"
     ]
   }
 };
@@ -444,7 +474,7 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
       ...stages.map((s) => `- \`${s.stage}\` (${s.command}): ${s.summary}`),
       "",
       "## 常用規範與範本查詢",
-      "- `sa-spec instructions <init|propose|analyze|commit|pdf> [--with-rules] [--json]`",
+      "- `sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]`",
       `- \`sa-spec rules [${availableRules.map((r) => r.name).join("|")}|all] [--list] [--json]\``,
       `- \`sa-spec templates [${availableTemplates.map((t) => t.name).join("|")}] [--lang <code>] [--list] [--json]\``
     ];
@@ -454,7 +484,7 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
 
   const stageKey = STAGE_ALIASES[rawStage.toLowerCase()];
   if (!stageKey) {
-    fail(`不支援的階段 "${rawStage}"。可用階段: init (sci), propose (scp), analyze (sca), commit (scc), pdf (spd)`);
+    fail(`不支援的階段 "${rawStage}"。可用階段: init (sci), propose (scp), analyze (sca), commit (scc), pdf (spd), map (spm)`);
     return;
   }
 
@@ -473,7 +503,8 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
     : [];
 
   const impactIndex = stage.stage === "analyze" ? buildImpactIndex(cwd) : null;
-  const riskMap = stage.stage === "analyze" || stage.stage === "propose" ? buildRiskMap(cwd) : null;
+  const riskMap =
+    stage.stage === "analyze" || stage.stage === "propose" || stage.stage === "map" ? buildRiskMap(cwd) : null;
 
   if (asJson) {
     const payload = {

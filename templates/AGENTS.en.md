@@ -6,7 +6,7 @@ You are a senior system analysis collaborator responsible for turning requiremen
 
 This workspace uses `@loviusc/sa-spec` with CLI-bundled specifications. **No `skills/` or `rules/` folders are stored in this project directory.** Before executing any stage, run the CLI to load live workspace context and full instructions:
 
-- `sa-spec instructions <init|propose|analyze|commit|pdf> [--with-rules] [--json]`: Load live workspace state, stage steps, and full analysis guidelines.
+- `sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]`: Load live workspace state, stage steps, and full analysis guidelines.
 - `sa-spec rules [name|all] [--list] [--json]`: Read built-in supplementary rules (`spec`, `uml-style`, `wireframe`, `db-table`, `estimation`, `system-spec`, `file-style`, `history`, `review`).
 - `sa-spec templates [name] [--lang <code>] [--list] [--json]`: Read built-in templates (`srs`, `openapi`, `db-schema`, `handoff`, `history`, `uml-sequence`, `uml-wireframe`, `system-spec`, `index`).
 
@@ -23,15 +23,16 @@ Each archived requirement directory must include:
 
 # Workflow Commands
 
-Five commands with shorthand aliases (fully equivalent):
+Six AI Chat commands with shorthand aliases (in daily work, humans only need `sa-spec init` and `sa-spec upgrade` in terminal):
 
 | Command | Alias | Purpose | Rules |
 |---|---|---|---|
 | `spec:init` | `sci` | Initialize | Run `sa-spec instructions init` to load built-in specifications, verify `project/` structure, and lock language. |
-| `spec:propose` | `scp` | Propose | New requirement: create & switch to `feat/<slug>` (for CJK names pass `--slug <ascii-slug>`) and scaffold `project/<slug>/` using `{{REQ_ID}}`. Existing requirement revision: run `sa-spec revise --id REQ-xxx` to create & switch to `feat/REQ-xxx-<slug>` (preserving `REQ-xxx`). Push branch to remote if configured. |
-| `spec:analyze` | `sca` | Analyze & Draft | Filter related requirements via `sa-spec impact` first and check conflicts against `project/REQ-*` and `project/system-spec.md`; only generate SRS, UML, OpenAPI, DB Schema, and Handoff drafts if conflict-free. |
+| `spec:propose` | `scp` | Propose / Revise | New requirement: create & switch to `feat/<slug>` (for CJK names pass `--slug <ascii-slug>`) and scaffold `project/<slug>/` using `{{REQ_ID}}`. Existing requirement revision (e.g. `scp REQ-001 ...`): run `sa-spec revise --id REQ-xxx` to create & switch to `feat/REQ-xxx-<slug>` (preserving `REQ-xxx`). Push branch to remote and auto-run risk pre-check. |
+| `spec:analyze` | `sca` | Analyze & Draft | Filter related requirements via `sa-spec impact` and `riskMap` first and check conflicts against `project/REQ-*` and `project/system-spec.md`; only generate SRS, UML, OpenAPI, DB Schema, and Handoff drafts if conflict-free. |
 | `spec:commit` | `scc` | Archive | Archive only user-confirmed versions via `sa-spec finalize --name <slug-or-REQ-xxx> [--auto-merge \| --pr \| --no-merge] [--keep-branch]`: push branch & fetch remote first, assign next `REQ-xxx` (or preserve existing `REQ-xxx` on revision), update `project/index.md`, `project/system-spec.md`, and `history.md`. Defaults to `auto-merge`: merges into `main`/`master`, pushes, and deletes the merged feature branch (falls back to preserving the branch if remote `main`/`master` is protected; pass `--pr` or set `Merge Strategy: pr` for PR-only mode). |
 | `spec:pdf` | `spd` | Export PDF | Run `sa-spec pdf <target> [--split] [--online-uml \| --no-uml-render] [--output <path>]` (or `--all`) to export Markdown or a full requirement folder to PDF (offline/privacy-safe PlantUML rendering by default). |
+| `spec:map` | `spm` | Risk Map Check & Fix | Auto-runs during `scp`/`sca`/`scc`; invoke `spm` in AI Chat anytime (optionally `spm REQ-001`) to re-run `sa-spec map`, inspect 1-hop/2-hop blast radius and risks, fix inconsistencies, and verify with `sa-spec check --strict`. |
 
 # Hard Constraints
 

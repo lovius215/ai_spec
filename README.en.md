@@ -24,15 +24,16 @@ Before code-generation AI tools (OpenSpec, Claude Code, OpenAI Codex, Gemini CLI
 
 > **Example Workspace**: See [`examples/basic-login/`](examples/basic-login/) for a complete approved requirement package (`REQ-001-user-login`) plus an overlapping draft (`passwordless-login`) and [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md) demonstrating live `sa-spec impact --json` collision detection.
 
-The AI workflow operates on five standard commands (with shorthand aliases):
+In daily work, humans only need **`sa-spec init`** and **`sa-spec upgrade`** in the terminal; all other operations are triggered via **6 AI Chat shorthands**:
 
 | Command | Alias | Purpose | Description |
 |---|---|---|---|
 | `spec:init` | `sci` | Initialize | Sets up `AGENTS.md`, loads CLI built-in rules (`sa-spec instructions init`), and prompts for the target language. |
-| `spec:propose` | `scp` | Propose | Summarizes objectives, user stories, workflows, and open items without altering existing requirements. |
-| `spec:analyze` | `sca` | Analyze & Draft | Checks for conflicts against existing requirements, APIs, and DB schemas; drafts SRS, UML, OpenAPI, and DB schema. |
-| `spec:commit` | `scc` | Commit & Archive | Archives the user-verified version, assigns sequential ID, updates indexes, and generates a local Git commit. |
+| `spec:propose` | `scp` | Propose / Revise | Creates a new draft branch (`sa-spec new --branch`) or opens a revision branch for an existing `REQ-xxx` (`sa-spec revise --id REQ-xxx`), running risk pre-checks automatically. |
+| `spec:analyze` | `sca` | Analyze & Draft | Filters related `REQ-*` via `impact` & `riskMap`, checks conflicts, and drafts SRS, UML, OpenAPI, DB schema, and Handoff. |
+| `spec:commit` | `scc` | Commit & Archive | Archives the user-verified version, assigns/preserves `REQ-xxx`, updates indexes, merges into `main`/`master`, and cleans up the feature branch. |
 | `spec:pdf` | `spd` | Export PDF | Exports a single `.md` file or an entire requirement folder (`REQ-001`) into a print-ready PDF specification. |
+| `spec:map` | `spm` | Risk Map & Fix | Auto-runs during `scp`/`sca`/`scc`; invoke `spm` in chat anytime to re-check 1-hop/2-hop blast radius and fix inconsistencies. |
 
 Each finalized requirement produces a standardized, self-contained directory:
 
@@ -98,15 +99,24 @@ sa-spec --version
 
 ---
 
-## CLI Commands
+## CLI Commands (Only `init` & `upgrade` Needed Daily)
+
+In daily workflows, humans only run **`sa-spec init`** and **`sa-spec upgrade`** in the terminal. All other commands below are executed behind the scenes by AI (via `sci`, `scp`, `sca`, `scc`, `spd`, `spm`) or in CI:
 
 | Command | Description |
 |---|---|
 | `sa-spec init [--full] [--hooks] [--lang <lang>]` | Scaffolds a clean workspace skeleton without exposing `skills/` or `rules/` folders (`--full` kept for compatibility; `--hooks` installs the Git `pre-commit` guardrail). Supports `zh-TW`, `en`, `zh-CN`, `ja`, `ko`. |
+| `sa-spec upgrade [--dry-run] [--keep-legacy]` | Upgrades `AGENTS.md`, removes legacy managed `skills/` and `rules/` files (preserving custom files and language), and migrates legacy `uml.puml`. Alias: `sa-spec update`. |
+
+<details>
+<summary>Advanced: Internal AI-Driven & CI CLI Commands</summary>
+
+| Command | Description |
+|---|---|
 | `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | Creates a requirement folder template (pass `--slug <ascii-slug>` for non-ASCII/CJK names; `--no-ui` skips `wireframe.puml`). Omitting `--id` starts a draft in a feature branch (`feat/<slug>`). |
 | `sa-spec revise --id REQ-001 [--no-branch]` | Opens a fresh revision branch (`feat/REQ-001-<slug>`) from the current base to modify an already-archived requirement while preserving its `REQ-001` ID and resetting review status to Pending. |
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | Assigns the latest sequential ID (or preserves existing `REQ-xxx` on revision), updates `index.md`, merges into `main`/`master`, pushes, and deletes the feature branch by default (automatically falls back to keeping the branch if remote `main`/`master` is protected; pass `--pr` for PR-only mode). |
-| `sa-spec instructions [stage] [--with-rules] [--json]` | Prints live workspace context, workflow steps, language directive, and built-in `SKILL.md` guidance for a stage (`init`, `propose`, `analyze`, `commit`, `pdf`). |
+| `sa-spec instructions [stage] [--with-rules] [--json]` | Prints live workspace context, workflow steps, language directive, and built-in `SKILL.md` guidance for a stage (`init`, `propose`, `analyze`, `commit`, `pdf`, `map`). |
 | `sa-spec rules [name\|all] [--list] [--json]` | Reads or lists built-in analysis rule documents bundled in the package. |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | Reads or lists built-in document and PlantUML templates localized for the workspace language or `--lang`. |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | Converts a `.md` file or requirement (`REQ-001`) to PDF (or `--html` for browserless CI output; privacy-safe local `plantuml` by default). |
@@ -117,7 +127,8 @@ sa-spec --version
 | `sa-spec hooks [install\|remove\|status] [--force]` | Installs, removes, or checks the Git `pre-commit` hook that automatically runs `sa-spec check --strict` before commits (preserving custom hooks unless `--force` is given). |
 | `sa-spec status` | Displays overview status of requirements and specs. |
 | `sa-spec doctor` | Diagnostic tool to verify workspace integrity. |
-| `sa-spec upgrade [--dry-run] [--keep-legacy]` | Upgrades `AGENTS.md`, removes legacy managed `skills/` and `rules/` files (preserving custom files and language), and migrates legacy `uml.puml`. Alias: `sa-spec update`. |
+
+</details>
 
 > **CLI Guarantees vs. AI Guidelines**: The CLI deterministically enforces file structure, sequential ID uniqueness, index sync, OpenAPI/YAML/PlantUML syntax pre-checks, cross-file UI/status/API contract consistency, approved-spec placeholder blocking, and multi-REQ scope lock. Semantic requirement conflict analysis (filtering via `sa-spec impact` first) and pre-task/dual checklists are AI workflow guidelines.
 

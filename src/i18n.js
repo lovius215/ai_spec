@@ -895,7 +895,7 @@ const AGENTS_LOCALIZED = {
 
 本项目采用 \`@loviusc/sa-spec\` CLI 内置规范架构，**项目目录内不保留 \`skills/\` 与 \`rules/\` 文件夹**，完整规则与模板均由全局 \`sa-spec\` CLI 动态提供。执行任务前请先运行以下命令：
 
-- \`sa-spec instructions <init|propose|analyze|commit|pdf> [--with-rules] [--json]\`：获取当前工作区状态、阶段步骤与完整分析规范。
+- \`sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]\`：获取当前工作区上下文与完整分析规范。
 - \`sa-spec rules [name|all] [--list] [--json]\`：读取内置补充规则。
 - \`sa-spec templates [name] [--lang <code>] [--list] [--json]\`：读取内置规格模板。
 
@@ -914,10 +914,11 @@ const AGENTS_LOCALIZED = {
 | 指令 | 简写 | 用途 | 核心规则 |
 |---|---|---|---|
 | \`spec:init\` | \`sci\` | 初始化 | 运行 \`sa-spec instructions init\` 与 \`sa-spec init --lang zh-CN\`。 |
-| \`spec:propose\` | \`scp\` | 提出需求 | 新需求建立并切换 \`feat/<slug>\`（支持 \`--slug <ascii-slug>\`）并在 \`project/<slug>/\` 建立 \`{{REQ_ID}}\` 草案；修改已归档需求时运行 \`sa-spec revise --id REQ-xxx\` 建立 \`feat/REQ-xxx-<slug>\` 修订分支（存在 remote 时自动推送）。 |
-| \`spec:analyze\` | \`sca\` | 分析与起草 | 先通过 \`sa-spec impact\` 过滤相关需求并检查冲突；有冲突则只列冲突并最多提 3 个待澄清问题；无冲突才产出整套草稿。 |
+| \`spec:propose\` | \`scp\` | 提出／修订需求 | 新需求建立并切换 \`feat/<slug>\`（支持 \`--slug <ascii-slug>\`）并在 \`project/<slug>/\` 建立 \`{{REQ_ID}}\` 草案；修改已归档需求（如 \`scp REQ-001 ...\`）时自动运行 \`sa-spec revise --id REQ-xxx\` 建立 \`feat/REQ-xxx-<slug>\` 修订分支（存在 remote 时自动推送并执行风险预检）。 |
+| \`spec:analyze\` | \`sca\` | 分析与起草 | 先通过 \`sa-spec impact\` 与 \`riskMap\` 过滤相关需求并检查冲突；有冲突则只列冲突并最多提 3 个待澄清问题；无冲突才产出整套草稿。 |
 | \`spec:commit\` | \`scc\` | 确认归档 | 运行 \`sa-spec finalize --name <slug> [--auto-merge \\| --pr \\| --no-merge] [--keep-branch]\`：仅归档已确认版本（修订既有需求保留原 \`REQ-xxx\` 编号），默认自动合并回主分支、推送并删除已合并 feature 分支（若远端主分支受保护推送失败则自动退回保留分支；需走 PR 请加 \`--pr\` 或设 \`合并策略：pr\`）。 |
 | \`spec:pdf\` | \`spd\` | 导出 PDF | 运行 \`sa-spec pdf <target> [--split] [--online-uml \\| --no-uml-render] [--output <path>]\`。 |
+| \`spec:map\` | \`spm\` | 关联风险检查与修正 | 平时在 \`scp\`/\`sca\`/\`scc\` 自动执行；在 AI Chat 输入 \`spm\` 可随时重新检查 \`sa-spec map\`（1-hop/2-hop 影响与风险）并修正不一致，最后运行 \`sa-spec check --strict\` 验证。 |
 
 # 重要限制
 
@@ -934,7 +935,7 @@ const AGENTS_LOCALIZED = {
 
 本プロジェクトは \`@loviusc/sa-spec\` CLI の組み込み規範アーキテクチャを採用しており、**プロジェクト配下に \`skills/\` や \`rules/\` フォルダは保持しません**。実行前に必ず以下のコマンドで最新コンテキストと規範を取得してください：
 
-- \`sa-spec instructions <init|propose|analyze|commit|pdf> [--with-rules] [--json]\`: 現在のワークスペース状態・ステップ・分析規範を取得します。
+- \`sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]\`: 現在のワークスペース状態・ステップ・分析規範を取得します。
 - \`sa-spec rules [name|all] [--list] [--json]\`: 組み込み補足ルールを読み込みます。
 - \`sa-spec templates [name] [--lang <code>] [--list] [--json]\`: 組み込みテンプレートを読み込みます。
 
@@ -953,10 +954,11 @@ const AGENTS_LOCALIZED = {
 | コマンド | 略称 | 用途 | ルール |
 |---|---|---|---|
 | \`spec:init\` | \`sci\` | 初期化 | \`sa-spec instructions init\` および \`sa-spec init --lang ja\` を実行。 |
-| \`spec:propose\` | \`scp\` | 要件提案 | 新規要件は \`feat/<slug>\` ブランチを作成・切替（日本語名の場合は \`--slug <ascii-slug>\` を必須指定）し \`project/<slug>/\` に \`{{REQ_ID}}\` ドラフトを作成。既存要件の修正時は \`sa-spec revise --id REQ-xxx\` で \`feat/REQ-xxx-<slug>\` ブランチを作成（remote があれば自動 push）。 |
-| \`spec:analyze\` | \`sca\` | 分析・起草 | \`sa-spec impact\` で関連要件を絞り込んだ上で競合チェックを実施。競合がある場合は成果物を生成せず最大 3 つの確認質問のみ提示。競合なしの場合のみドラフトを生成。 |
+| \`spec:propose\` | \`scp\` | 要件提案／改訂 | 新規要件は \`feat/<slug>\` ブランチを作成・切替（日本語名の場合は \`--slug <ascii-slug>\` 必須）し \`project/<slug>/\` に \`{{REQ_ID}}\` ドラフトを作成。既存要件の修正（例: \`scp REQ-001 ...\`）時は \`sa-spec revise --id REQ-xxx\` で \`feat/REQ-xxx-<slug>\` を作成（remote があれば自動 push ＆リスク事前チェック）。 |
+| \`spec:analyze\` | \`sca\` | 分析・起草 | \`sa-spec impact\` と \`riskMap\` で関連要件を絞り込んだ上で競合チェックを実施。競合がある場合は成果物を生成せず最大 3 つの確認質問のみ提示。競合なしの場合のみドラフトを生成。 |
 | \`spec:commit\` | \`scc\` | 確定アーカイブ | ユーザー承認済みの版のみ \`sa-spec finalize --name <slug> [--auto-merge \\| --pr \\| --no-merge] [--keep-branch]\` でアーカイブ（既存要件の改訂は元の \`REQ-xxx\` を維持）。既定で主ブランチへ自動マージ・push し feature ブランチを削除します（主ブランチ保護等で push 失敗時はブランチを保持して退避；PR 運用時は \`--pr\` を指定）。 |
 | \`spec:pdf\` | \`spd\` | PDF 出力 | \`sa-spec pdf <target> [--split] [--online-uml \\| --no-uml-render] [--output <path>]\` を実行。 |
+| \`spec:map\` | \`spm\` | 関連リスク再検証と修正 | 通常は \`scp\`/\`sca\`/\`scc\` で自動実行。AI Chat で \`spm\` を呼ぶと \`sa-spec map\` で 1-hop/2-hop 影響とリスクを再確認・修正し、\`sa-spec check --strict\` で検証します。 |
 
 # 重要な制約
 
@@ -973,7 +975,7 @@ const AGENTS_LOCALIZED = {
 
 본 프로젝트는 \`@loviusc/sa-spec\` CLI 내장 규범 아키텍처를 사용하며, **프로젝트 디렉터리에 \`skills/\` 및 \`rules/\` 폴더를 두지 않습니다**. 작업 전 반드시 아래 명령으로 최신 컨텍스트와 규범을 조회하세요:
 
-- \`sa-spec instructions <init|propose|analyze|commit|pdf> [--with-rules] [--json]\`: 현재 워크스페이스 상태, 단계별 절차, 전체 분석 규범을 가져옵니다.
+- \`sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]\`: 현재 워크스페이스 상태, 단계별 절차, 전체 분석 규범을 가져옵니다.
 - \`sa-spec rules [name|all] [--list] [--json]\`: 내장 세부 규칙을 조회합니다.
 - \`sa-spec templates [name] [--lang <code>] [--list] [--json]\`: 내장 문서 템플릿을 조회합니다.
 
@@ -992,10 +994,11 @@ const AGENTS_LOCALIZED = {
 | 명령 | 단축어 | 용도 | 규칙 |
 |---|---|---|---|
 | \`spec:init\` | \`sci\` | 초기화 | \`sa-spec instructions init\` 및 \`sa-spec init --lang ko\` 실행. |
-| \`spec:propose\` | \`scp\` | 요구사항 제안 | 신규 요구사항은 \`feat/<slug>\` 브랜치 생성 및 전환(비영문 이름은 \`--slug <ascii-slug>\` 필수) 후 \`project/<slug>/\`에 \`{{REQ_ID}}\` 초안 생성. 기존 요구사항 수정 시 \`sa-spec revise --id REQ-xxx\`로 \`feat/REQ-xxx-<slug>\` 브랜치 생성(remote 설정 시 자동 push). |
-| \`spec:analyze\` | \`sca\` | 분석 및 초안 작성 | \`sa-spec impact\`로 관련 요구사항을 먼저 선별해 충돌 여부를 검사. 충돌 시 초안 생성 없이 최대 3개의 확인 질문만 제시. 충돌이 없을 때만 전체 초안 작성. |
+| \`spec:propose\` | \`scp\` | 요구사항 제안／수정 | 신규 요구사항은 \`feat/<slug>\` 브랜치 생성 및 전환(비영문 이름은 \`--slug <ascii-slug>\` 필수) 후 \`project/<slug>/\`에 \`{{REQ_ID}}\` 초안 생성. 기존 요구사항 수정(예: \`scp REQ-001 ...\`) 시 \`sa-spec revise --id REQ-xxx\`로 \`feat/REQ-xxx-<slug>\` 생성(remote 자동 push 및 리스크 사전 점검). |
+| \`spec:analyze\` | \`sca\` | 분석 및 초안 작성 | \`sa-spec impact\`와 \`riskMap\`으로 관련 요구사항을 먼저 선별해 충돌 여부를 검사. 충돌 시 초안 생성 없이 최대 3개의 확인 질문만 제시. 충돌이 없을 때만 전체 초안 작성. |
 | \`spec:commit\` | \`scc\` | 확정 아카이브 | 사용자 승인 버전에 한해 \`sa-spec finalize --name <slug> [--auto-merge \\| --pr \\| --no-merge] [--keep-branch]\`로 아카이브(기존 요구사항 수정은 기존 \`REQ-xxx\` 유지). 기본값으로 메인 브랜치에 자동 병합·push 후 feature 브랜치를 삭제하며, 메인 브랜치 보호로 push 실패 시 브랜치를 유지합니다(PR 모드는 \`--pr\` 지정). |
 | \`spec:pdf\` | \`spd\` | PDF 내보내기 | \`sa-spec pdf <target> [--split] [--online-uml \\| --no-uml-render] [--output <path>]\` 실행. |
+| \`spec:map\` | \`spm\` | 연관·리스크 재점검 및 수정 | 평소 \`scp\`/\`sca\`/\`scc\`에서 자동 실행되며, AI Chat에서 \`spm\` 호출 시 \`sa-spec map\`으로 1-hop/2-hop 영향과 리스크를 재점검·수정한 뒤 \`sa-spec check --strict\`로 검증합니다. |
 
 # 주요 제한 사항
 

@@ -29,10 +29,11 @@ sa-spec init
 
 **🤖 Core AI Workflow in Chat (VS Code / Claude / Antigravity / Cursor):**
 - `spec:init` (`sci`) $\to$ 鎖定專案主要語言與系統規格基準
-- `spec:propose` (`scp`) $\to$ **AI 自動建立 feature 分支與草稿目錄**（零手動指令）
-- `spec:analyze` (`sca`) $\to$ AI 衝突檢查並產出規格文件草稿
-- `spec:commit` (`scc`) $\to$ **AI 自動向主分支領取新號並自動合併回主分支！**
-- `spec:pdf` (`spd`) $\to$ **一鍵將單一 `.md` 或整個需求規格書轉為高品質 PDF！**
+- `spec:propose` (`scp`) $\to$ **AI 自動開分支與草稿（含既有 `REQ-xxx` 修訂＋自動風險預檢）**
+- `spec:analyze` (`sca`) $\to$ AI 過濾關聯與衝突檢查後起草規格
+- `spec:commit` (`scc`) $\to$ **AI 自動定號、合併回主分支、推送並清理 feature 分支！**
+- `spec:pdf` (`spd`) $\to$ **一鍵匯出單檔或整包需求規格書 PDF！**
+- `spec:map` (`spm`) $\to$ **關聯風險心智圖（平時自動執行，亦可隨時 `spm` 重檢並修正）**
 
 👉 **Language Guides: [English](./README.en.md) | [繁體中文](./README.zh-TW.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md)**
 
@@ -40,15 +41,16 @@ sa-spec init
 
 `sa-spec` 是一個輕量的系統分析文件工作台，用固定流程把需求想法整理成可確認、可歸檔、可檢查的文件。
 
-AI 工作流使用五個指令，並支援簡寫別名（兩者等價）：
+> **日常使用超簡單**：你在終端機只需要用到 **`sa-spec init`**（初始化）與 **`sa-spec upgrade`**（升級）；其餘所有分析、開分支、修訂、定號、合併、風險檢查與匯出，全部在 **AI Chat 用以下 6 個簡寫** 觸發即可：
 
 | 標準指令 | 簡寫 | 說明 |
 |---|---|---|
 | `spec:init` | `sci` | 初始化專案與規則 |
-| `spec:propose` | `scp` | 提出需求並整理摘要 |
-| `spec:analyze` | `sca` | 衝突檢查與規格起草 |
-| `spec:commit` | `scc` | 確認歸檔並建立 Git commit |
+| `spec:propose` | `scp` | 提出新需求或修訂既有 `REQ-xxx`（自動開分支、推 remote 並執行風險預檢） |
+| `spec:analyze` | `sca` | 透過 `impact` / `riskMap` 檢查衝突與起草規格 |
+| `spec:commit` | `scc` | 確認歸檔、建立 commit、自動合併主分支並清理分支 |
 | `spec:pdf` | `spd` | 將指定 `.md` 或需求目錄匯出為 PDF |
+| `spec:map` | `spm` | 重新檢查關聯與風險心智圖（1-hop/2-hop 爆炸半徑）並修正不一致 |
 
 每個需求歸檔後固定包含：
 
@@ -274,32 +276,40 @@ sa-spec check
 
 既有檔案不會被覆蓋；已存在的檔案會顯示為 `SKIPPED`。若想升級舊版已包含 `skills/` 與 `rules/` 的專案，執行 `sa-spec upgrade`（可先加 `--dry-run` 預覽）即可更新 `AGENTS.md` 並自動清除套件內建管理的舊版 `skills/` 與 `rules/` 檔案（專案內自訂的非預設檔案會保留並發出提示）。
 
-## CLI 指令
+## CLI 指令（日常只需 `init` 與 `upgrade`）
+
+一般使用者在終端機**只需執行這 2 個指令**；其餘建立草稿、修訂、定號、風險圖譜與檢核指令皆由 AI Chat（`sci` / `scp` / `sca` / `scc` / `spd` / `spm`）在背景自動呼叫：
 
 | 指令 | 用途 |
 |---|---|
-| `sa-spec init [--full] [--hooks] [--lang zh-TW|en|zh-CN|ja|ko]` | 建立乾淨的專案文件骨架（支援 5 種語言，預設 `zh-TW`；所有規範改由 CLI 內建提供，不建立 `skills/` 與 `rules/`；加 `--hooks` 可一併安裝 Git `pre-commit` 護欄）。 |
+| `sa-spec init [--full] [--hooks] [--lang zh-TW\|en\|zh-CN\|ja\|ko]` | 建立乾淨的專案文件骨架（支援 5 種語言，預設 `zh-TW`；加 `--hooks` 可一併安裝 Git `pre-commit` 護欄）。 |
+| `sa-spec upgrade [--dry-run] [--keep-legacy]` | 將既有專案升級為最新版本：更新 `AGENTS.md`、自動清理舊版 `skills/`/`rules/`，並同步版本鎖定。（別名：`sa-spec update`） |
+
+<details>
+<summary>進階：AI 背景呼叫與 CI 用 CLI 指令（日常免手打）</summary>
+
+| 指令 | 用途 |
+|---|---|
 | `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | 建立需求資料夾與對應語言模板（中文/日文/韓文請搭配 `--slug <ascii-slug>`；`--no-ui` 建立純後端無 UI 規格；未帶 `--id` 時啟用草稿模式並可選 `--branch` 切換至 `feat/<slug>`）。 |
 | `sa-spec revise --id REQ-001 [--no-branch]` | 針對已歸檔需求從最新主分支新開修訂分支 `feat/REQ-001-<slug>`（自動推上 remote、將狀態重設為 `待確認` 並保留原 `REQ-001` 編號不跳號）。 |
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 將草稿定號歸檔（或保留既有 `REQ-xxx` 修訂編號），預設自動合併回 `master`/`main`、推送遠端並刪除已合併的 feature 分支（若遠端主分支受保護推送失敗則自動退回保留分支；需走 PR 請加 `--pr` 或設 `合併策略：pr`）。 |
-| `sa-spec instructions [init\|propose\|analyze\|commit\|pdf] [--with-rules] [--json]` | 輸出目前工作區狀態、對應階段步驟與套件內建完整系統分析規範（供 AI 動態讀取）。 |
+| `sa-spec instructions [init\|propose\|analyze\|commit\|pdf\|map] [--with-rules] [--json]` | 輸出目前工作區狀態、對應階段步驟與套件內建完整系統分析規範（供 AI 動態讀取）。 |
 | `sa-spec rules [name\|all] [--list] [--json]` | 讀取或列出套件內建補充規則（`spec`、`uml-style`、`wireframe`、`db-table`、`estimation`、`system-spec`、`file-style`、`history`、`review`）。 |
-| `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 讀取或列出套件內建規格與圖表範本（依專案語言或 `--lang` 輸出對應語系的 `srs`、`db-schema`、`handoff`、`history`、`uml-main`、`uml-wireframe` 等）。 |
+| `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 讀取或列出套件內建規格與圖表範本（依專案語言或 `--lang` 輸出對應語系的 `srs`、`db-schema`、`handoff`、`history`、`uml-sequence`、`uml-wireframe` 等）。 |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 將指定 `.md` 或需求目錄匯出為 PDF（或加 `--html` 輸出不依賴瀏覽器的獨立 HTML；優先使用本機 `plantuml` 轉繪 SVG，預設不外傳公開伺服器）。 |
 | `sa-spec impact [--json]` | 掃描 `project/` 產出跨需求 API / DB 輕量影響矩陣並偵測潛在重疊碰撞（亦自動注入 `sa-spec instructions analyze`）。 |
 | `sa-spec map [--focus <REQ-001\|table\|api>] [--puml] [--html] [--output <path>] [--json]` | 產出全專案**關聯與風險心智圖**（含 1-hop 直接影響、2-hop 連鎖爆炸半徑、紅／黃／綠可解釋風險評級，支援 PlantUML `@startmindmap` 與離線互動 HTML 圖譜；`new`、`revise`、`instructions analyze` 會自動觸發預檢）。 |
 | `sa-spec reindex` | 掃描 `project/REQ-*` 目錄，依專案鎖定語言與序號重新生成 `project/index.md`（自動從 `srs.md` 擷取標題與 `## 摘要`）。 |
 | `sa-spec check [--strict] [--json] [--allow-multi-req]` | 檢查核心檔案、規範版本鎖定、重複序號、跨文件契約一致性、OpenAPI/PlantUML 語法與**已審核需求佔位內容完整度**（加 `--json` 輸出結構化規則碼與修復建議；加 `--strict` 時版本不一致、舊版 `skills/`/`rules/` 或未授權多 `REQ-*` 修改皆回傳 exit code `1`）。 |
+| `sa-spec hooks [install\|remove\|status] [--force]` | 安裝、移除或查詢 Git `pre-commit` hook（於每次 `git commit` 前自動執行 `sa-spec check --strict`，並保護既有自訂 hook）。 |
+| `sa-spec status` | 顯示系統規格與需求索引狀態。 |
+| `sa-spec doctor` | 檢查必要檔案與本機 PDF/PlantUML 環境。 |
+
+</details>
 
 > **CLI 確定性保證 vs. AI 規範約束**：
 > - **CLI 程式保證（確定性）**：檔案結構、序號唯一與遠端防撞、`index.md` 同步、OpenAPI 3.0.3 / YAML / PlantUML 語法預檢、跨文件 UI/狀態/API 契約比對、已審核需求佔位文字阻擋、多需求範圍鎖定，以及 `pre-commit` hook 攔截。
-> - **AI 規範約束（指引層）**：業務語意衝突判斷（先依 `sa-spec impact` 過濾相關需求再細讀）、不臆測未確認規則，以及執行前任務清單與流程/業務雙重檢查清單。
-| `sa-spec hooks [install\|remove\|status] [--force]` | 安裝、移除或查詢 Git `pre-commit` hook（於每次 `git commit` 前自動執行 `sa-spec check --strict`，並保護既有自訂 hook）。 |
-| `sa-spec status` | 顯示系統規格與需求索引狀態。 |
-| `sa-spec doctor` | 檢查必要檔案是否存在。 |
-| `sa-spec upgrade [--dry-run] [--keep-legacy]` | 將既有專案升級為最新版本：更新 `AGENTS.md`、自動刪除舊版套件管理的 `skills/` 與 `rules/`（可用 `--keep-legacy` 保留），並將既有需求中的 `uml.puml` 自動遷移為 `uml/sequence.puml`。（別名：`sa-spec update`） |
-
-`sa-spec new` 是快速建空白模板的輔助工具。正式需求流程仍建議使用 `spec:init`、`spec:propose`、`spec:analyze`、`spec:commit`。
+> - **AI 規範約束（指引層）**：業務語意衝突判斷（先依 `sa-spec impact` 與 `riskMap` 過濾相關需求再細讀）、不臆測未確認規則，以及執行前任務清單與流程/業務雙重檢查清單。
 
 ## CLI 與 VS Code 用法
 
