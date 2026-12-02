@@ -134,7 +134,7 @@ const STAGE_CONFIG = {
       "優先檢視下方「跨需求輕量影響索引 (impactIndex)」過濾出 API Paths、DB Tables 重疊或領域相關的 REQ-* 目錄，再讀取這些相關需求與 project/index.md、project/system-spec.md 進行語意衝突分析（避免無差別全量讀取）。",
       "若發現衝突：列出衝突需求編號與檔案、原因、影響範圍及最多 3 個待釐清問題，立即停止產出設計文件且不修改既有需求。",
       "若無衝突：以鎖定語言產出 SRS、uml/*.puml（每檔單一 @start...@end；涉及 UI 必產出 PlantUML Salt uml/wireframe.puml；純後端在 handoff.md 標註「無 UI 介面需求」）、OpenAPI YAML、DB Schema、Handoff 草稿、system-spec 更新建議與未修改其他需求聲明；此階段不可直接寫入 project/system-spec.md。",
-      "若為棄用既有已定號需求：未定號草稿（project/<slug>/）不得進入 _deprecated/，應直接刪除草稿/分支；僅已定號 REQ-xxx 可透過 sa-spec deprecate --id REQ-xxx 移至 project/_deprecated/（ID 永久保留不重用），並於 handoff.md 自動/人工補齊「棄用與程式移除／遷移指引」（含 API 移除、共用 DB Table 禁刪防呆、替代需求指標與回歸檢查）。",
+      "若為棄用既有已定號需求：未定號草稿（project/<slug>/）不得進入 _deprecated/，應直接刪除草稿/分支；僅已定號 REQ-xxx 可透過 sa-spec deprecate --id REQ-xxx 移至 project/_deprecated/（ID 永久保留不重用），並於 handoff.md 自動/人工補齊「棄用與程式移除／遷移指引」（嚴禁 AI 自主執行 DROP TABLE / DROP COLUMN / TRUNCATE / DELETE，凡涉及資料表或欄位移除與資料刪除皆須交由人工介入審核與執行）。",
       "風險門檻 Subagent 審查：若 riskMap 判定為 LOW 或 MEDIUM 風險且關聯需求 < 3 個，由主對話依雙重 Checklists 自行審查即可（0 額外 Token）；僅當 riskMap 判定為 HIGH 風險或關聯需求 >= 3 個且執行環境支援 Subagent 時，派 1 個唯讀審查 Subagent 只讀相關 REQ-* 與本次草稿做反方挑錯（查語意衝突、遺漏例外流程、權限漏洞與契約不一致）。"
     ],
     tasks: [

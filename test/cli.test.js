@@ -2951,6 +2951,9 @@ test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, 
     assert.match(depHandoff, /\/api\/v1\/auth\/login/);
     assert.match(depHandoff, /users/);
     assert.match(depHandoff, /DROP TABLE/i);
+    assert.match(depHandoff, /DROP COLUMN/i);
+    assert.match(depHandoff, /DELETE/i);
+    assert.match(depHandoff, /嚴禁 AI 自主執行|人工.*介入/);
     assert.match(depHandoff, /已棄用/);
 
     const depSrs = fs.readFileSync(path.join(depDir, "srs.md"), "utf8");

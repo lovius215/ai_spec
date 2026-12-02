@@ -67,7 +67,7 @@ description: 用 init、propose、analyze、commit、pdf、map 六個指令流�
 - 文件未經使用者確認，不得標示為 `已審核`。
 - `uml/` 內的 UML 圖不限單一 UML 圖型；`spec:analyze` 必須依需求選擇最能說明流程、互動、狀態、資料關係或介面佈局的圖表，例如活動圖、循序圖、使用案例圖、狀態圖、類別圖；**若需求涉及前端 UI 或使用者操作畫面，必須在 `uml/wireframe.puml` 產出線框圖（使用 PlantUML Salt 語法：`@startsalt ... @endsalt`）**；純後端需求則在 `handoff.md` 明確標記「無 UI 介面需求」。**嚴禁將多張圖混在同一個檔案中**，必須在需求資料夾下的 `uml/` 目錄拆分成獨立的 `.puml` 檔案（例如 `uml/sequence.puml`、`uml/activity.puml`、`uml/wireframe.puml`），且每個檔案只能包含一組 `@start...` 與 `@end...`，以避免 PlantUML 渲染或預覽失敗。
 - 一次最多問 3 個待確認問題，優先詢問會影響範圍、資料、權限、API、DB 或驗收的問題。
-- **需求棄用與下線備份（`deprecate` / `restore`）**：未完成定號的新需求草稿（`project/<slug>/`）放棄時直接刪除分支與草稿，禁止移入 `project/_deprecated/`；僅已定號需求（`REQ-xxx`）在評估 1-hop 依賴並獲使用者同意後，才可執行 `sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy]` 備份至 `project/_deprecated/`（永久保留 `REQ-xxx` 編號不重用），並於 `handoff.md` 寫入程式碼移除／下線指引供 Coding Agent 使用（恢復用 `sa-spec restore --id REQ-xxx`）。
+- **需求棄用與下線備份（`deprecate` / `restore`）**：未完成定號的新需求草稿（`project/<slug>/`）放棄時直接刪除分支與草稿，禁止移入 `project/_deprecated/`；僅已定號需求（`REQ-xxx`）在評估 1-hop 依賴並獲使用者同意後，才可執行 `sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy]` 備份至 `project/_deprecated/`（永久保留 `REQ-xxx` 編號不重用），並於 `handoff.md` 寫入程式碼移除／下線指引供 Coding Agent 使用；**嚴禁 AI 自主執行 `DROP TABLE`、`DROP COLUMN`、`TRUNCATE` 或 `DELETE`，凡涉及資料表／欄位移除或資料刪除皆須停止並交由人工介入執行**（恢復用 `sa-spec restore --id REQ-xxx`）。
 
 ## analyze 衝突檢查
 
