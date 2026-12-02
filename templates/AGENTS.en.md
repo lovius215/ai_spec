@@ -23,7 +23,7 @@ Each archived requirement directory must include:
 
 # Workflow Commands
 
-Six AI Chat commands with shorthand aliases (in daily work, humans only need `sa-spec init` and `sa-spec upgrade` in terminal):
+Eight AI Chat commands with shorthand aliases (in daily work, humans only need `sa-spec init` and `sa-spec upgrade` in terminal):
 
 | Command | Alias | Purpose | Rules |
 |---|---|---|---|
@@ -31,6 +31,8 @@ Six AI Chat commands with shorthand aliases (in daily work, humans only need `sa
 | `spec:propose` | `scp` | Propose / Revise | New requirement: create & switch to `feat/<slug>` (for CJK names pass `--slug <ascii-slug>`) and scaffold `project/<slug>/` using `{{REQ_ID}}`. Existing requirement revision (e.g. `scp REQ-001 ...`): run `sa-spec revise --id REQ-xxx` to create & switch to `feat/REQ-xxx-<slug>` (preserving `REQ-xxx`). Push branch to remote and auto-run risk pre-check. |
 | `spec:analyze` | `sca` | Analyze & Draft | Filter related requirements via `sa-spec impact` and `riskMap` first and check conflicts against `project/REQ-*` and `project/system-spec.md`; only generate SRS, UML, OpenAPI, DB Schema, and Handoff drafts if conflict-free. |
 | `spec:commit` | `scc` | Archive | Archive only user-confirmed versions via `sa-spec finalize --name <slug-or-REQ-xxx> [--auto-merge \| --pr \| --no-merge] [--keep-branch]`: push branch & fetch remote first, assign next `REQ-xxx` (or preserve existing `REQ-xxx` on revision), update `project/index.md`, `project/system-spec.md`, and `history.md`. Defaults to `auto-merge`: merges into `main`/`master`, pushes, and deletes the merged feature branch (falls back to preserving the branch if remote `main`/`master` is protected; pass `--pr` or set `Merge Strategy: pr` for PR-only mode). |
+| `spec:deprecate` | `scd` | Deprecate & Backup | Finalized `REQ-xxx` only (delete unfinalized drafts directly). After 1-hop dependency check and user confirmation, run `sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy] [--force]` to archive to `project/_deprecated/` (permanently reserving `REQ-xxx`) and inject AI code-removal/migration instructions into `handoff.md` (AI must NOT execute `DROP TABLE`/`DROP COLUMN`/`TRUNCATE`/`DELETE`). |
+| `spec:restore` | `scr` | Restore | Run `sa-spec restore --id REQ-xxx` to move a deprecated requirement from `project/_deprecated/` back to `project/` (preserving ID, stripping deprecation block, resetting status to Pending, and rebuilding both indexes); run `sca` afterward to verify compatibility. |
 | `spec:pdf` | `spd` | Export PDF | Run `sa-spec pdf <target> [--split] [--online-uml \| --no-uml-render] [--output <path>]` (or `--all`) to export Markdown or a full requirement folder to PDF (offline/privacy-safe PlantUML rendering by default). |
 | `spec:map` | `spm` | Risk Map Check & Fix | Auto-runs during `scp`/`sca`/`scc`; invoke `spm` in AI Chat anytime (optionally `spm REQ-001`) to re-run `sa-spec map`, inspect 1-hop/2-hop blast radius and risks, fix inconsistencies, and verify with `sa-spec check --strict`. |
 

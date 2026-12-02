@@ -1604,14 +1604,14 @@ test("#28 instructions, rules, SKILL, and localized AGENTS enforce task brief, t
     assert.equal(overviewJsonRes.status, 0, overviewJsonRes.stderr);
     const overview = JSON.parse(overviewJsonRes.stdout);
     assert.ok(Array.isArray(overview.executionProtocol) && overview.executionProtocol.length >= 3);
-    assert.equal(overview.stages.length, 6);
+    assert.equal(overview.stages.length, 8);
     for (const s of overview.stages) {
       assert.ok(Array.isArray(s.tasks) && s.tasks.length > 0, `${s.stage} missing tasks`);
       assert.ok(Array.isArray(s.processChecklist) && s.processChecklist.length > 0, `${s.stage} missing processChecklist`);
       assert.ok(Array.isArray(s.businessChecklist) && s.businessChecklist.length > 0, `${s.stage} missing businessChecklist`);
     }
 
-    for (const stageName of ["init", "propose", "analyze", "commit", "pdf", "map"]) {
+    for (const stageName of ["init", "propose", "analyze", "commit", "deprecate", "restore", "pdf", "map"]) {
       const stageJsonRes = runCli(tmpDir, ["instructions", stageName, "--json"]);
       assert.equal(stageJsonRes.status, 0, stageJsonRes.stderr);
       const parsed = JSON.parse(stageJsonRes.stdout);
@@ -3003,6 +3003,16 @@ test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, 
     const depIndexAfterRestore = fs.readFileSync(path.join(tmpDir, "project", "_deprecated", "index.md"), "utf8");
     assert.doesNotMatch(depIndexAfterRestore, /\| REQ-001 \|/);
     assert.match(depIndexAfterRestore, /\| REQ-002 \|/);
+
+    // 7. Chat command aliases scd (spec:deprecate) & scr (spec:restore) in instructions
+    const instDep = JSON.parse(runCli(tmpDir, ["instructions", "scd", "--json"]).stdout);
+    assert.equal(instDep.stage, "deprecate");
+    assert.equal(instDep.command, "spec:deprecate (scd)");
+    assert.ok(instDep.steps.some((s) => /DROP TABLE/.test(s)));
+
+    const instRes = JSON.parse(runCli(tmpDir, ["instructions", "scr", "--json"]).stdout);
+    assert.equal(instRes.stage, "restore");
+    assert.equal(instRes.command, "spec:restore (scr)");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

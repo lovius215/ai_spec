@@ -24,7 +24,7 @@ OpenSpec、Claude Code、OpenAI Codex、Gemini CLI などの AI 開発ツール�
 
 > **サンプルプロジェクト**：[`examples/basic-login/`](examples/basic-login/) に承認済み要件（`REQ-001-user-login`）・競合ドラフト（`passwordless-login`）・[`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md) を収録しています（`sa-spec check --strict` / `sa-spec impact --json` をそのまま試せます）。
 
-日常的にターミナルで使うのは **`sa-spec init`** と **`sa-spec upgrade`** の 2 つだけです。それ以外は AI Chat で以下の **6 つの略称**から実行します：
+日常的にターミナルで使うのは **`sa-spec init`** と **`sa-spec upgrade`** の 2 つだけです。それ以外は AI Chat で以下の **8 つの略称**から実行します：
 
 | コマンド | エイリアス | 目的 | 説明 |
 |---|---|---|---|
@@ -32,6 +32,8 @@ OpenSpec、Claude Code、OpenAI Codex、Gemini CLI などの AI 開発ツール�
 | `spec:propose` | `scp` | 提案・改訂 | 新規要件の起票または既存 `REQ-xxx` の改訂（ブランチ作成・push・リスク事前チェックを自動実行）。 |
 | `spec:analyze` | `sca` | 分析と起草 | `impact` / `riskMap` で競合をチェックし、SRS、UML、OpenAPI、DB スキーマのドラフトを作成します。 |
 | `spec:commit` | `scc` | 確認と保存 | 承認済み版を正式採番・保存し、主ブランチへ自動マージ・push・feature ブランチ削除を実行します。 |
+| `spec:deprecate` | `scd` | 廃止・退避 | 採番済み `REQ-xxx` を `project/_deprecated/` へ退避（番号永久予約、`handoff.md` に AI 削除・人間 DB 介入ガイドを追記；ドラフトは直接削除）。 |
+| `spec:restore` | `scr` | 復元・再有効化 | `project/_deprecated/` の要件を `project/` へ復元します（番号維持・承認待ちへ戻し）。 |
 | `spec:pdf` | `spd` | PDF 出力 | 指定した `.md` ファイルまたは要件ディレクトリ（`REQ-001` など）を PDF 仕様書として出力します。 |
 | `spec:map` | `spm` | 関連・リスク再検証 | 通常は `scp`/`sca`/`scc` で自動実行。チャットで `spm` を呼ぶと 1-hop/2-hop 影響を再検証し修正できます。 |
 

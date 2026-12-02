@@ -41,7 +41,13 @@ const STAGE_ALIASES = {
   "spec:pdf": "pdf",
   map: "map",
   spm: "map",
-  "spec:map": "map"
+  "spec:map": "map",
+  deprecate: "deprecate",
+  scd: "deprecate",
+  "spec:deprecate": "deprecate",
+  restore: "restore",
+  scr: "restore",
+  "spec:restore": "restore"
 };
 
 const EXECUTION_PROTOCOL = [
@@ -240,6 +246,59 @@ const STAGE_CONFIG = {
     businessChecklist: [
       "所有 HIGH / MEDIUM 風險原因（共用 API、共用 Table、FK、2-hop 波及）皆已評估或納入修正",
       "上下游依賴需求的 API 契約、DB 欄位與驗收條件保持一致"
+    ]
+  },
+  deprecate: {
+    stage: "deprecate",
+    command: "spec:deprecate (scd)",
+    summary: "棄用並備份已定號需求至 project/_deprecated/（永久保留 REQ-xxx 編號、產出 AI 程式移除／遷移指引，未定號草稿直接刪除不進入備份）。",
+    recommendedRules: ["spec", "review", "db-table", "history"],
+    recommendedTemplates: ["handoff", "history", "index"],
+    steps: [
+      "確認目標為已定號需求（project/REQ-xxx-*）；若為未定號草稿（project/<slug>/），嚴禁移入 _deprecated/，應提醒使用者並直接刪除草稿目錄與 feature 分支。",
+      "執行 sa-spec map --focus REQ-xxx --json 檢查 1-hop 直接依賴方；若仍有其他現行需求共用資料表或引用該需求，先向使用者說明影響範圍並確認是否已修訂依賴方或確定一併下線（必要時加 --force）。",
+      "獲使用者明確同意後，執行 sa-spec deprecate --id REQ-xxx [--reason \"...\"] [--superseded-by REQ-yyy] [--force]：自動將狀態更新為「已棄用」、注入 AI 程式移除／遷移指引至 handoff.md、移至 project/_deprecated/、更新雙索引並建立 commit 與合併。",
+      "嚴格提醒：handoff.md 中的 DB 清理僅限移除程式碼層存取與盤點關聯；凡涉及 DROP TABLE、DROP COLUMN、TRUNCATE 或 DELETE 等破壞性操作，嚴禁 AI 自主執行，必須交由人工審核與介入處理。"
+    ],
+    tasks: [
+      "說明本次棄用目標、影響範圍（1-hop 依賴）與預期備份路徑",
+      "確認目標為已定號 REQ-xxx（非未定號草稿）並檢查 1-hop 依賴與替代需求",
+      "取得使用者確認後執行 sa-spec deprecate 完成備份、handoff 注入、雙索引更新與合併",
+      "執行 sa-spec check --strict 驗證結構與索引同步，並核對雙重檢查清單"
+    ],
+    processChecklist: [
+      "未將未定號草稿移入 project/_deprecated/；已定號 REQ-xxx 編號永久保留未重用",
+      "已檢查 1-hop 依賴並獲使用者明確同意後才執行 deprecate",
+      "sa-spec check --strict 通過，project/index.md 與 project/_deprecated/index.md 皆同步"
+    ],
+    businessChecklist: [
+      "棄用原因與替代需求（--superseded-by）清楚明確，handoff.md 已包含 API／UI／相依性下線指引",
+      "已明確標註 DROP TABLE / DROP COLUMN / TRUNCATE / DELETE 嚴禁 AI 自主執行、須人工介入"
+    ]
+  },
+  restore: {
+    stage: "restore",
+    command: "spec:restore (scr)",
+    summary: "將 project/_deprecated/ 中的已棄用需求恢復啟用回 project/（保留原 REQ-xxx 編號、清除棄用區塊並重設狀態為待確認）。",
+    recommendedRules: ["spec", "review", "history"],
+    recommendedTemplates: ["handoff", "history", "index"],
+    steps: [
+      "確認目標存在於 project/_deprecated/REQ-xxx-*，並向使用者說明將恢復該需求至現行規格目錄（狀態將重設為待確認，需再經過 sca 與 scc 確認）。",
+      "執行 sa-spec restore --id REQ-xxx：將目錄移回 project/、移除 handoff.md 的棄用交接區塊、將狀態重設為「待確認」、寫入 history.md 恢復紀錄並重建雙索引與自動合併。",
+      "恢復啟用後，建議執行 spec:analyze (sca) 檢查該需求與目前現行需求的最新 API / DB 相容性與衝突，確認無誤後再透過 spec:commit (scc) 重新審核歸檔。"
+    ],
+    tasks: [
+      "說明本次恢復啟用目標（project/_deprecated/REQ-xxx-*）與預期結果",
+      "執行 sa-spec restore --id REQ-xxx 完成搬移、狀態重設與雙索引更新",
+      "執行 sa-spec check --strict 驗證，並建議後續以 sca 檢查最新相容性"
+    ],
+    processChecklist: [
+      "已保留原 REQ-xxx 編號並從 project/_deprecated/ 移回 project/",
+      "handoff.md 棄用區塊已清除、狀態已重設為待確認且 history.md 已記錄",
+      "sa-spec check --strict 通過，雙索引已同步更新"
+    ],
+    businessChecklist: [
+      "已提醒使用者恢復後需透過 sca 確認與現行系統 API / DB 規格是否仍有衝突"
     ]
   }
 };
@@ -486,7 +545,7 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
 
   const stageKey = STAGE_ALIASES[rawStage.toLowerCase()];
   if (!stageKey) {
-    fail(`不支援的階段 "${rawStage}"。可用階段: init (sci), propose (scp), analyze (sca), commit (scc), pdf (spd), map (spm)`);
+    fail(`不支援的階段 "${rawStage}"。可用階段: init (sci), propose (scp), analyze (sca), commit (scc), deprecate (scd), restore (scr), pdf (spd), map (spm)`);
     return;
   }
 

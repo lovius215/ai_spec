@@ -24,7 +24,7 @@ Before code-generation AI tools (OpenSpec, Claude Code, OpenAI Codex, Gemini CLI
 
 > **Example Workspace**: See [`examples/basic-login/`](examples/basic-login/) for a complete approved requirement package (`REQ-001-user-login`) plus an overlapping draft (`passwordless-login`) and [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md) demonstrating live `sa-spec impact --json` collision detection.
 
-In daily work, humans only need **`sa-spec init`** and **`sa-spec upgrade`** in the terminal; all other operations are triggered via **6 AI Chat shorthands**:
+In daily work, humans only need **`sa-spec init`** and **`sa-spec upgrade`** in the terminal; all other operations are triggered via **8 AI Chat shorthands**:
 
 | Command | Alias | Purpose | Description |
 |---|---|---|---|
@@ -32,6 +32,8 @@ In daily work, humans only need **`sa-spec init`** and **`sa-spec upgrade`** in 
 | `spec:propose` | `scp` | Propose / Revise | Creates a new draft branch (`sa-spec new --branch`) or opens a revision branch for an existing `REQ-xxx` (`sa-spec revise --id REQ-xxx`), running risk pre-checks automatically. |
 | `spec:analyze` | `sca` | Analyze & Draft | Filters related `REQ-*` via `impact` & `riskMap`, checks conflicts, and drafts SRS, UML, OpenAPI, DB schema, and Handoff. |
 | `spec:commit` | `scc` | Commit & Archive | Archives the user-verified version, assigns/preserves `REQ-xxx`, updates indexes, merges into `main`/`master`, and cleans up the feature branch. |
+| `spec:deprecate` | `scd` | Deprecate & Backup | Deprecates finalized `REQ-xxx` to `project/_deprecated/` (reserves ID, injects AI code-removal & human-only DB drop/delete instructions into `handoff.md`; unfinalized drafts are deleted directly). |
+| `spec:restore` | `scr` | Restore | Restores a deprecated `REQ-xxx` from `project/_deprecated/` back to `project/` (preserves ID, strips deprecation block, resets status to Pending). |
 | `spec:pdf` | `spd` | Export PDF | Exports a single `.md` file or an entire requirement folder (`REQ-001`) into a print-ready PDF specification. |
 | `spec:map` | `spm` | Risk Map & Fix | Auto-runs during `scp`/`sca`/`scc`; invoke `spm` in chat anytime to re-check 1-hop/2-hop blast radius and fix inconsistencies. |
 

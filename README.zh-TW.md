@@ -32,6 +32,8 @@ sa-spec init
 - `spec:propose` (`scp`) → **AI 自動開分支與草稿（含既有 `REQ-xxx` 修訂＋自動風險預檢）**
 - `spec:analyze` (`sca`) → AI 過濾關聯與衝突檢查後起草規格
 - `spec:commit` (`scc`) → **AI 自動定號、合併回主分支、推送並清理 feature 分支！**
+- `spec:deprecate` (`scd`) → **棄用已定號需求並備份至 `_deprecated/`（永久保留 ID＋AI 移除／人工 DB 門檻指引）**
+- `spec:restore` (`scr`) → **將 `_deprecated/` 需求恢復啟用回 `project/`（保留原 ID 並重設待確認）**
 - `spec:pdf` (`spd`) → **一鍵匯出單檔或整包需求規格書 PDF！**
 - `spec:map` (`spm`) → **關聯風險心智圖（平時自動執行，亦可隨時 `spm` 重檢並修正）**
 
@@ -41,7 +43,7 @@ sa-spec init
 
 `sa-spec` 是一個輕量的系統分析文件工作台，用固定流程把需求想法整理成可確認、可歸檔、可檢查的文件。
 
-> **日常使用超簡單**：你在終端機只需要用到 **`sa-spec init`**（初始化）與 **`sa-spec upgrade`**（升級）；其餘所有分析、開分支、修訂、定號、合併、風險檢查與匯出，全部在 **AI Chat 用以下 6 個簡寫** 觸發即可：
+> **日常使用超簡單**：你在終端機只需要用到 **`sa-spec init`**（初始化）與 **`sa-spec upgrade`**（升級）；其餘所有分析、開分支、修訂、定號、合併、棄用／還原、風險檢查與匯出，全部在 **AI Chat 用以下 8 個簡寫** 觸發即可：
 
 | 標準指令 | 簡寫 | 說明 |
 |---|---|---|
@@ -49,6 +51,8 @@ sa-spec init
 | `spec:propose` | `scp` | 提出新需求或修訂既有 `REQ-xxx`（自動開分支、推 remote 並執行風險預檢） |
 | `spec:analyze` | `sca` | 透過 `impact` / `riskMap` 檢查衝突與起草規格 |
 | `spec:commit` | `scc` | 確認歸檔、建立 commit、自動合併主分支並清理分支 |
+| `spec:deprecate` | `scd` | 棄用並備份已定號 `REQ-xxx` 至 `project/_deprecated/`（保留 ID，注入 AI 移除與人工 DB 介入指引） |
+| `spec:restore` | `scr` | 將 `project/_deprecated/REQ-xxx-*` 恢復啟用回 `project/`（保留原編號並重設待確認） |
 | `spec:pdf` | `spd` | 將指定 `.md` 或需求目錄匯出為 PDF |
 | `spec:map` | `spm` | 重新檢查關聯與風險心智圖（1-hop/2-hop 爆炸半徑）並修正不一致 |
 
@@ -385,6 +389,8 @@ spec:commit  # 或簡寫 scc
 | `spec:propose` | `scp` | 使用者提出需求後，整理需求摘要、目標、初步流程與待確認事項。 |
 | `spec:analyze` | `sca` | 檢查是否與既有需求衝突；無衝突才產出 SRS、UML、OpenAPI、DB Schema 草稿。 |
 | `spec:commit` | `scc` | 使用者確認無衝突版本後，將版本歸檔到 `project/`，並建立本機 Git commit。 |
+| `spec:deprecate` | `scd` | 棄用已定號需求（草稿直接刪除），移入 `project/_deprecated/` 永久保留編號並於 `handoff.md` 寫入 AI 移除／人工 DB 門檻指引。 |
+| `spec:restore` | `scr` | 將已棄用需求從 `project/_deprecated/` 恢復回 `project/`，保留原編號並重設狀態為 `待確認`。 |
 | `spec:pdf` | `spd` | 將指定的 `.md` 檔或需求（如 `REQ-001`）匯出為高品質 PDF。 |
 | `spec:map` | `spm` | 重新檢查 1-hop / 2-hop 爆炸半徑與風險（平時於 `scp` / `sca` / `scc` 自動執行，可手動呼叫修正不一致）。 |
 

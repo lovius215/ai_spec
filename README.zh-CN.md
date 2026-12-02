@@ -24,7 +24,7 @@
 
 > **完整示例项目**：参考 [`examples/basic-login/`](examples/basic-login/)（包含已审核需求 `REQ-001-user-login`、冲突草稿 `passwordless-login` 与 [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)，可直接运行 `sa-spec check --strict` 与 `sa-spec impact --json` 实测）。
 
-日常在终端机只需要 **`sa-spec init`** 与 **`sa-spec upgrade`**，其余操作全部在 AI Chat 中使用以下 **6 个简写**触发：
+日常在终端机只需要 **`sa-spec init`** 与 **`sa-spec upgrade`**，其余操作全部在 AI Chat 中使用以下 **8 个简写**触发：
 
 | 标准指令 | 简写 | 阶段 | 说明 |
 |---|---|---|---|
@@ -32,6 +32,8 @@
 | `spec:propose` | `scp` | 提出／修订需求 | 提出新需求或修订既有 `REQ-xxx`（自动开分支、推 remote 并运行风险预检）。 |
 | `spec:analyze` | `sca` | 分析与起草 | 通过 `impact` / `riskMap` 过滤冲突，无冲突后产出 SRS、UML、OpenAPI 与 DB Schema 草案。 |
 | `spec:commit` | `scc` | 确认归档 | 正式定号归档，更新索引、自动合并回主分支并清理 feature 分支。 |
+| `spec:deprecate` | `scd` | 弃用与备份 | 仅限已定号 `REQ-xxx`（草稿直接删除），移至 `project/_deprecated/` 永久保留编号并写入 AI 移除／人工 DB 介入指引至 `handoff.md`。 |
+| `spec:restore` | `scr` | 恢复启用 | 将 `project/_deprecated/REQ-xxx-*` 恢复回 `project/`（保留原编号并重置状态为待确认）。 |
 | `spec:pdf` | `spd` | 导出 PDF | 将指定的 `.md` 文件或需求目录（如 `REQ-001`）一键导出为 PDF 规格说明书。 |
 | `spec:map` | `spm` | 关联风险检查与修正 | 平时于 `scp`/`sca`/`scc` 自动执行；也可在对话中随时 `spm` 重检 1-hop/2-hop 风险并修正。 |
 

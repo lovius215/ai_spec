@@ -24,7 +24,7 @@ OpenSpec, Claude Code, OpenAI Codex, Gemini CLI 등 코드 생성 AI 도구가 �
 
 > **예제 프로젝트**: [`examples/basic-login/`](examples/basic-login/)에서 승인 완료된 요구사항(`REQ-001-user-login`), 충돌 초안(`passwordless-login`), [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)를 확인할 수 있으며, `sa-spec check --strict` 및 `sa-spec impact --json`을 바로 실행해 볼 수 있습니다.
 
-일상 작업에서 터미널에는 **`sa-spec init`** 과 **`sa-spec upgrade`** 두 가지만 필요하며, 나머지는 AI Chat에서 아래 **6개 단축키**로 실행합니다:
+일상 작업에서 터미널에는 **`sa-spec init`** 과 **`sa-spec upgrade`** 두 가지만 필요하며, 나머지는 AI Chat에서 아래 **8개 단축키**로 실행합니다:
 
 | 표준 명령어 | 별칭 | 단계 | 설명 |
 |---|---|---|---|
@@ -32,6 +32,8 @@ OpenSpec, Claude Code, OpenAI Codex, Gemini CLI 등 코드 생성 AI 도구가 �
 | `spec:propose` | `scp` | 제안 및 수정 | 신규 요구사항 제안 또는 기존 `REQ-xxx` 수정(브랜치 생성·push·리스크 사전 점검 자동 실행). |
 | `spec:analyze` | `sca` | 분석 및 초안 작성 | `impact` / `riskMap`으로 충돌 여부를 검사하고 SRS, UML, OpenAPI, DB Schema 초안을 작성합니다. |
 | `spec:commit` | `scc` | 확인 및 보관 | 승인된 버전을 아카이빙하고 메인 브랜치 자동 병합·push·feature 브랜치 삭제를 수행합니다. |
+| `spec:deprecate` | `scd` | 폐기 및 백업 | 확정된 `REQ-xxx`를 `project/_deprecated/`로 백업(번호 영구 보존, `handoff.md`에 AI 제거 및 사람 DB 개입 가이드 기록; 초안은 직접 삭제). |
+| `spec:restore` | `scr` | 복구 및 재활성화 | `project/_deprecated/`의 요구사항을 `project/`로 복구합니다(번호 유지·확인 대기로 재설정). |
 | `spec:pdf` | `spd` | PDF 내보내기 | 지정한 `.md` 파일이나 요구사항 폴더(`REQ-001` 등)를 PDF 사양서로 변환합니다. |
 | `spec:map` | `spm` | 연관·리스크 재점검 | 평소 `scp`/`sca`/`scc`에서 자동 실행되며, 채팅에서 `spm`을 호출해 1-hop/2-hop 영향을 재점검·수정할 수 있습니다. |
 
