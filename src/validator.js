@@ -465,6 +465,18 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
       const dbStatus = dbText !== undefined ? extractStatusFromContent(dbText) : null;
       const isPendingStatus = (st) => /^(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안)/i.test(String(st || "").trim());
       const isApprovedStatus = (st) => /^(?:已審核|已核准|Approved|已审核|承認済み|승인됨)/i.test(String(st || "").trim());
+      const isDeprecatedStatus = (st) => /^(?:已棄用|Deprecated|已弃用|廃止|폐기됨)/i.test(String(st || "").trim());
+      for (const [fName, fSt] of [
+        ["srs.md", srsStatus],
+        ["handoff.md", handoffStatus],
+        ["db-schema.md", dbStatus]
+      ]) {
+        if (fSt && isDeprecatedStatus(fSt)) {
+          issues.push(
+            `${fName} 在現行目錄標示為「${fSt}」，請執行 sa-spec deprecate 移至 project/_deprecated/ 或改回現行狀態`
+          );
+        }
+      }
       if (srsStatus && handoffStatus) {
         if (isPendingStatus(srsStatus) && isApprovedStatus(handoffStatus)) {
           issues.push(`srs.md 狀態為「${srsStatus}」，但 handoff.md 已標示為「${handoffStatus}」，兩者狀態矛盾`);
@@ -542,6 +554,9 @@ function classifyRequirementIssue(reqDirName, msg) {
   } else if (msg.includes("無 UI 介面需求")) {
     rule = "CROSS_FILE_UI_CONFLICT";
     fixHint = "若為純後端請移除 uml/wireframe.puml；若含 UI 請移除 handoff.md 的無 UI 標記。";
+  } else if (msg.includes("在現行目錄標示為")) {
+    rule = "DEPRECATED_IN_ACTIVE_DIR";
+    fixHint = `執行 sa-spec deprecate --id ${reqDirName} 備份至 project/_deprecated/，或將狀態改回現行狀態。`;
   } else if (msg.includes("狀態矛盾")) {
     rule = "CROSS_FILE_STATUS_CONFLICT";
     fixHint = "確認 srs.md 與 handoff.md 的審核狀態一致。";

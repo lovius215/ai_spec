@@ -3057,3 +3057,133 @@ test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("#40 deprecate/restore second-pass hardening: active deprecated guard, self-supersede guard, pre-commit hook + 4-col semver history, status/revise/finalize guards", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-40-"));
+  const shimBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-40-shim-"));
+  const customEnv = {
+    ...process.env,
+    SA_SPEC_NO_UML_NET: "1",
+    PATH: `${shimBinDir}:${process.env.PATH || ""}`
+  };
+  const runEnvCli = (args) =>
+    spawnSync(process.execPath, [CLI_PATH, ...args], {
+      cwd: tmpDir,
+      encoding: "utf8",
+      env: customEnv
+    });
+  const runGit = (args) => execFileSync("git", args, { cwd: tmpDir, encoding: "utf8", env: customEnv });
+
+  try {
+    fs.writeFileSync(
+      path.join(shimBinDir, "sa-spec"),
+      `#!/bin/sh\nexec "${process.execPath}" "${CLI_PATH}" "$@"\n`,
+      { mode: 0o755 }
+    );
+
+    assert.equal(runEnvCli(["init", "--lang", "zh-TW"]).status, 0);
+    runGit(["config", "user.email", "test@example.com"]);
+    runGit(["config", "user.name", "Tester"]);
+    runGit(["add", "."]);
+    runGit(["commit", "-m", "chore: init"]);
+
+    // Create REQ-001 with 4-column semver history.md (matching examples/basic-login style)
+    assert.equal(runEnvCli(["new", "--name", "login", "--slug", "login", "--branch", "--no-ui"]).status, 0);
+    const loginDraft = path.join(tmpDir, "project", "login");
+    fs.writeFileSync(
+      path.join(loginDraft, "srs.md"),
+      "# 需求規格書 (SRS) - {{REQ_ID}} login\n\n- 狀態：已審核\n\n## 摘要\n\n登入模組\n\n## 功能需求\n\n- 登入驗證\n\n## 驗收條件\n\n- 回傳 200\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(loginDraft, "openapi.yaml"),
+      "openapi: 3.0.3\ninfo:\n  title: login\n  version: 1.0.0\npaths:\n  /api/v1/login:\n    post:\n      responses:\n        '200':\n          description: OK\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(loginDraft, "db-schema.md"),
+      "# DB Schema - {{REQ_ID}} login\n\n- 狀態：已審核\n\n## Table: `users`\n\n| 欄位 | 型別 |\n|---|---|\n| id | uuid |\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(loginDraft, "handoff.md"),
+      "# 開發交接摘要 - {{REQ_ID}} login\n\n- 狀態：已審核\n\n## UI 範圍\n\n無 UI 介面需求\n\n## API 契約\n\n- POST /api/v1/login\n\n## DB 變更\n\n- users\n\n## 驗收條件\n\n- 回傳 200\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(loginDraft, "history.md"),
+      "# {{REQ_ID}} 版本歷程\n\n| 版本 | 日期 | 變更摘要 | 狀態 |\n|---|---|---|---|\n| 1.0.0 | 2026-11-18 | 完成需求設計並審核 | 已審核 |\n",
+      "utf8"
+    );
+    const finRes = runEnvCli(["finalize", "--name", "login"]);
+    assert.equal(finRes.status, 0, finRes.stderr + finRes.stdout);
+
+    // Install pre-commit hook AFTER initial commits
+    const hooksRes = runEnvCli(["hooks", "install"]);
+    assert.equal(hooksRes.status, 0, hooksRes.stderr + hooksRes.stdout);
+
+    // 1. Manually marking an active REQ as 已棄用 in project/ must trigger DEPRECATED_IN_ACTIVE_DIR
+    const activeDir = path.join(tmpDir, "project", "REQ-001-login");
+    const srsPath = path.join(activeDir, "srs.md");
+    const origSrs = fs.readFileSync(srsPath, "utf8");
+    fs.writeFileSync(srsPath, origSrs.replace("已審核", "已棄用"), "utf8");
+    const depInActiveCheck = JSON.parse(runEnvCli(["check", "--strict", "--json"]).stdout);
+    assert.equal(depInActiveCheck.ok, false);
+    assert.ok(depInActiveCheck.issues.some((it) => it.rule === "DEPRECATED_IN_ACTIVE_DIR"));
+    fs.writeFileSync(srsPath, origSrs, "utf8");
+
+    // 2. Self-superseding (--superseded-by REQ-001) must fail and leave no stray branch
+    const branchBefore = runGit(["rev-parse", "--abbrev-ref", "HEAD"]).trim();
+    const selfSup = runEnvCli(["deprecate", "--id", "REQ-001", "--superseded-by", "REQ-001"]);
+    assert.notEqual(selfSup.status, 0);
+    assert.match(selfSup.stderr + selfSup.stdout, /不可將自己設為替代需求/);
+    assert.equal(runGit(["rev-parse", "--abbrev-ref", "HEAD"]).trim(), branchBefore);
+    assert.doesNotMatch(runGit(["branch", "--list"]), /feat\/deprecate-REQ-001/);
+
+    // 3. Deprecate with pre-commit hook enabled + 4-col semver history -> bumps 1.0.0 -> 1.0.1 with 4 cols
+    const depRes = runEnvCli(["deprecate", "--id", "REQ-001", "--reason", "retired"]);
+    assert.equal(depRes.status, 0, depRes.stderr + depRes.stdout);
+    const depDir = path.join(tmpDir, "project", "_deprecated", "REQ-001-login");
+    assert.equal(fs.existsSync(depDir), true);
+
+    const depHistoryLines = fs
+      .readFileSync(path.join(depDir, "history.md"), "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .filter((l) => l.trim().startsWith("|"));
+    const lastDepRow = depHistoryLines[depHistoryLines.length - 1];
+    assert.match(lastDepRow, /^\|\s*1\.0\.1\s*\|/);
+    assert.equal(lastDepRow.replace(/^\||\|$/g, "").split("|").length, 4);
+
+    const statusOut = runEnvCli(["status"]).stdout;
+    assert.match(statusOut, /已棄用備份: 1 \(REQ-001\)/);
+
+    // 4. revise and finalize on deprecated REQ-001 must emit actionable restore hint
+    const revDep = runEnvCli(["revise", "--id", "REQ-001"]);
+    assert.notEqual(revDep.status, 0);
+    assert.match(revDep.stderr + revDep.stdout, /sa-spec restore --id REQ-001/);
+
+    const finDep = runEnvCli(["finalize", "--name", "REQ-001"]);
+    assert.notEqual(finDep.status, 0);
+    assert.match(finDep.stderr + finDep.stdout, /sa-spec restore --id REQ-001/);
+
+    // 5. Simulate mixed status inside _deprecated/ (srs.md=已審核, handoff.md=已棄用), restore must normalize all -> 待確認, bump 1.0.2, pass pre-commit hook
+    const depSrs = path.join(depDir, "srs.md");
+    fs.writeFileSync(depSrs, fs.readFileSync(depSrs, "utf8").replace("已棄用", "已審核"), "utf8");
+    const resRes = runEnvCli(["restore", "--id", "REQ-001"]);
+    assert.equal(resRes.status, 0, resRes.stderr + resRes.stdout);
+    assert.equal(fs.existsSync(activeDir), true);
+    assert.match(fs.readFileSync(path.join(activeDir, "srs.md"), "utf8"), /待確認/);
+    assert.match(fs.readFileSync(path.join(activeDir, "handoff.md"), "utf8"), /待確認/);
+    const resHistoryLines = fs
+      .readFileSync(path.join(activeDir, "history.md"), "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .filter((l) => l.trim().startsWith("|"));
+    assert.match(resHistoryLines[resHistoryLines.length - 1], /^\|\s*1\.0\.2\s*\|/);
+    assert.equal(JSON.parse(runEnvCli(["check", "--strict", "--json"]).stdout).ok, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(shimBinDir, { recursive: true, force: true });
+  }
+});

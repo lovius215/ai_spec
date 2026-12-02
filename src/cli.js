@@ -259,6 +259,18 @@ function showStatus(showHeading = true) {
     console.log(`進行中草稿: ${drafts.length} (${drafts.join(", ")})`);
   }
 
+  const deprecatedDir = path.join(projectDir, DEPRECATED_DIR_NAME);
+  const deprecatedIds = isExistingDir(deprecatedDir)
+    ? fs
+        .readdirSync(deprecatedDir, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && isReqDirName(e.name))
+        .map((e) => (e.name.match(/^(REQ-\d+)/i) || ["", e.name])[1].toUpperCase())
+        .sort()
+    : [];
+  if (deprecatedIds.length > 0) {
+    console.log(`已棄用備份: ${deprecatedIds.length} (${deprecatedIds.join(", ")})`);
+  }
+
   if (rows.length === 0) {
     console.log("目前尚無需求。");
     return;
@@ -605,6 +617,17 @@ function reviseReq(args = []) {
   }
 
   if (!matched) {
+    const depRoot = path.join(projectDir, DEPRECATED_DIR_NAME);
+    if (isExistingDir(depRoot)) {
+      const { matched: depMatched } = findReqDirInParent(depRoot, rawTarget);
+      if (depMatched) {
+        const depId = (depMatched.name.match(/^(REQ-\d+)/i) || ["", rawTarget])[1].toUpperCase();
+        fail(
+          `錯誤: 需求 "${rawTarget}" 目前位於已棄用備份區 (project/${DEPRECATED_DIR_NAME}/${depMatched.name})，不可直接修訂；若需重新啟用，請先執行 sa-spec restore --id ${depId}（或於 AI Chat 輸入 scr ${depId}）。`
+        );
+        return;
+      }
+    }
     fail(`找不到可修訂的已歸檔需求目錄: "${rawTarget}"（請確認 project/REQ-* 是否存在）。`);
     return;
   }
@@ -811,6 +834,17 @@ function finalizeReq(args) {
   }
 
   if (!sourceDir) {
+    const depRoot = path.join(projectDir, DEPRECATED_DIR_NAME);
+    if (isExistingDir(depRoot)) {
+      const { matched: depMatched } = findReqDirInParent(depRoot, rawName);
+      if (depMatched) {
+        const depId = (depMatched.name.match(/^(REQ-\d+)/i) || ["", rawName])[1].toUpperCase();
+        fail(
+          `錯誤: 需求 "${rawName}" 目前位於已棄用備份區 (project/${DEPRECATED_DIR_NAME}/${depMatched.name})，不可直接歸檔；若需重新啟用，請先執行 sa-spec restore --id ${depId}。`
+        );
+        return;
+      }
+    }
     fail(`找不到草稿或需求目錄: project/${slug} 或 project/REQ-*-${slug}`);
     return;
   }
@@ -1013,6 +1047,10 @@ function finalizeReq(args) {
           if (conflictedFiles.length > 0 && conflictedFiles.every((f) => derivedFiles.has(f))) {
             reindexProject();
             spawnSync("git", ["add", "project/index.md"], { cwd, encoding: "utf8" });
+            const depIdxRel = `project/${DEPRECATED_DIR_NAME}/index.md`;
+            if (conflictedFiles.includes(depIdxRel) || isExistingFile(path.join(cwd, depIdxRel))) {
+              spawnSync("git", ["add", depIdxRel], { cwd, encoding: "utf8" });
+            }
             if (conflictedFiles.includes("project/mindmap.puml") || isExistingFile(mindmapPumlAbs)) {
               fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
               spawnSync("git", ["add", "project/mindmap.puml"], { cwd, encoding: "utf8" });
@@ -1034,6 +1072,10 @@ function finalizeReq(args) {
           if (!autoResolvedIndex) {
             reindexProject();
             const derivedToCheck = ["project/index.md"];
+            const depIdxRel = `project/${DEPRECATED_DIR_NAME}/index.md`;
+            if (isExistingFile(path.join(cwd, depIdxRel))) {
+              derivedToCheck.push(depIdxRel);
+            }
             if (isExistingFile(mindmapPumlAbs)) {
               fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
               derivedToCheck.push("project/mindmap.puml");
@@ -2223,18 +2265,67 @@ function appendLifecycleHistoryRow(historyAbsPath, { changeType, summary, status
   if (!isExistingFile(historyAbsPath)) return;
   const raw = fs.readFileSync(historyAbsPath, "utf8");
   const lines = raw.trimEnd().split(/\r?\n/);
-  let maxMinor = 1;
-  for (const line of lines) {
-    const m = line.match(/^\|\s*v0\.(\d+)\s*\|/i);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (n >= maxMinor) maxMinor = n + 1;
+
+  let colCount = 6;
+  for (let i = 0; i < lines.length - 1; i++) {
+    const cur = lines[i].trim();
+    const next = lines[i + 1].trim();
+    if (cur.startsWith("|") && /^\|(?:\s*:?-{2,}:?\s*\|)+\s*$/.test(next)) {
+      colCount = Math.max(4, splitIndexCells(cur).length);
+      break;
     }
   }
-  const version = `v0.${maxMinor}`;
+
+  let best = null;
+  for (const line of lines) {
+    const m = line.match(/^\|\s*(v)?(\d+)\.(\d+)(?:\.(\d+))?\s*\|/i);
+    if (!m) continue;
+    const prefix = m[1] ? "v" : "";
+    const major = parseInt(m[2], 10);
+    const minor = parseInt(m[3], 10);
+    const hasPatch = m[4] !== undefined;
+    const patch = hasPatch ? parseInt(m[4], 10) : 0;
+    if (
+      !best ||
+      major > best.major ||
+      (major === best.major && minor > best.minor) ||
+      (major === best.major && minor === best.minor && patch > best.patch)
+    ) {
+      best = { prefix, major, minor, patch, hasPatch };
+    }
+  }
+
+  let version = "v0.1";
+  if (best) {
+    version = best.hasPatch
+      ? `${best.prefix}${best.major}.${best.minor}.${best.patch + 1}`
+      : `${best.prefix}${best.major}.${best.minor + 1}`;
+  }
+
+  const date = formatLocalDate();
   const safeSummary = String(summary || "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
-  const row = `| ${version} | ${formatLocalDate()} | ${changeType} | ${safeSummary} | SRS, UML, OpenAPI, DB, Handoff | ${status} |`;
-  fs.writeFileSync(historyAbsPath, `${lines.join("\n")}\n${row}\n`, "utf8");
+  let row;
+  if (colCount <= 4) {
+    row = `| ${version} | ${date} | ${changeType} — ${safeSummary} | ${status} |`;
+  } else if (colCount === 5) {
+    row = `| ${version} | ${date} | ${changeType} | ${safeSummary} | ${status} |`;
+  } else {
+    row = `| ${version} | ${date} | ${changeType} | ${safeSummary} | SRS, UML, OpenAPI, DB, Handoff | ${status} |`;
+  }
+
+  let lastTableIdx = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].trim().startsWith("|")) {
+      lastTableIdx = i;
+      break;
+    }
+  }
+  if (lastTableIdx >= 0) {
+    lines.splice(lastTableIdx + 1, 0, row);
+  } else {
+    lines.push(row);
+  }
+  fs.writeFileSync(historyAbsPath, `${lines.join("\n")}\n`, "utf8");
 }
 
 function replaceStatusInFiles(reqAbsDir, files, statusRegex, nextStatus) {
@@ -2300,6 +2391,7 @@ function commitAndAutoMergeLifecycleBranch({ args, currentBranch, mainBranch, re
     const preMergeMainSha = preMergeShaRes.status === 0 ? (preMergeShaRes.stdout || "").trim() : null;
     const mergeRes = spawnSync("git", ["merge", currentBranch, "--no-edit"], { cwd, encoding: "utf8" });
     let mergedCleanly = mergeRes.status === 0;
+    let autoResolvedIndex = false;
     if (!mergedCleanly) {
       const conflictedRes = spawnSync("git", ["diff", "--name-only", "--diff-filter=U"], { cwd, encoding: "utf8" });
       const conflictedFiles = conflictedRes.status === 0
@@ -2318,6 +2410,7 @@ function commitAndAutoMergeLifecycleBranch({ args, currentBranch, mainBranch, re
         }
         if (spawnSync("git", ["commit", "--no-edit"], { cwd, encoding: "utf8" }).status === 0) {
           mergedCleanly = true;
+          autoResolvedIndex = true;
         }
       }
     }
@@ -2327,6 +2420,39 @@ function commitAndAutoMergeLifecycleBranch({ args, currentBranch, mainBranch, re
       console.error(`[Git 警告] 合併至 ${mainBranch} 發生衝突，已中止並切回 ${currentBranch}。`);
       process.exitCode = 1;
       return;
+    }
+    if (!autoResolvedIndex) {
+      reindexProject({ quiet: true });
+      const derivedToCheck = ["project/index.md"];
+      const depIdxRel = `project/${DEPRECATED_DIR_NAME}/index.md`;
+      if (isExistingFile(path.join(cwd, depIdxRel))) {
+        derivedToCheck.push(depIdxRel);
+      }
+      if (isExistingFile(mindmapPumlAbs)) {
+        fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
+        derivedToCheck.push("project/mindmap.puml");
+      }
+      const statusRes = spawnSync("git", ["status", "--porcelain", ...derivedToCheck], { cwd, encoding: "utf8" });
+      if (statusRes.stdout && statusRes.stdout.trim()) {
+        spawnSync("git", ["add", ...derivedToCheck], { cwd, encoding: "utf8" });
+        const indexCommitRes = spawnSync(
+          "git",
+          ["commit", "-m", "chore: refresh indexes after lifecycle change"],
+          { cwd, encoding: "utf8" }
+        );
+        if (indexCommitRes.status !== 0) {
+          const errMsg = (indexCommitRes.stderr || indexCommitRes.stdout || "").trim();
+          console.error(
+            `[Git 錯誤] 主分支 ${mainBranch} 更新索引提交失敗${errMsg ? `: ${errMsg}` : "。"}已退回並保留分支 ${currentBranch}。`
+          );
+          if (preMergeMainSha) {
+            spawnSync("git", ["reset", "--hard", preMergeMainSha], { cwd, encoding: "utf8" });
+          }
+          spawnSync("git", ["checkout", currentBranch], { cwd, encoding: "utf8" });
+          process.exitCode = 1;
+          return;
+        }
+      }
     }
     let mainPushOk = true;
     if (remote) {
@@ -2426,6 +2552,12 @@ function deprecateReq(args = []) {
   const slugPart = reqDirName.replace(/^REQ-\d+-?/i, "");
   const force = args.includes("--force");
 
+  if (supersededBy && supersededBy === reqId) {
+    rollbackEmptyLifecycleBranch(gitInfo);
+    fail(`錯誤: ${reqId} 不可將自己設為替代需求 (--superseded-by)。`);
+    return;
+  }
+
   const riskMap = buildRiskMap(cwd);
   const blast = queryFocusBlastRadius(riskMap, reqDirName);
   if (blast && blast.directAffected.length > 0 && !force) {
@@ -2440,16 +2572,24 @@ function deprecateReq(args = []) {
   const reqAbsDir = path.join(projectDir, reqDirName);
   const deprecatedRoot = path.join(projectDir, DEPRECATED_DIR_NAME);
   const targetAbsDir = path.join(deprecatedRoot, reqDirName);
-  if (fs.existsSync(targetAbsDir)) {
+  const targetReqNum = parseReqIdNum(reqDirName);
+  const depNumericCollision =
+    targetReqNum !== null && isExistingDir(deprecatedRoot)
+      ? fs
+          .readdirSync(deprecatedRoot, { withFileTypes: true })
+          .find((e) => e.isDirectory() && parseReqIdNum(e.name) === targetReqNum)
+      : null;
+  if (fs.existsSync(targetAbsDir) || depNumericCollision) {
     rollbackEmptyLifecycleBranch(gitInfo);
-    fail(`備份目標目錄已存在: project/${DEPRECATED_DIR_NAME}/${reqDirName}`);
+    const conflictName = depNumericCollision ? depNumericCollision.name : reqDirName;
+    fail(`備份目標目錄或相同編號已存在: project/${DEPRECATED_DIR_NAME}/${conflictName}`);
     return;
   }
 
   const langConfig = detectProjectLanguage(cwd);
   const t = getLangStrings(langConfig.code);
   const anyStatusRe =
-    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안|已審核|已核准|Approved|已审核|承認済み|승인됨)(`?\*{0,2})\s*$/im;
+    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안|已審核|已核准|Approved|已审核|承認済み|승인됨|已棄用|Deprecated|已弃用|廃止|폐기됨)(`?\*{0,2})\s*$/im;
   replaceStatusInFiles(reqAbsDir, ["srs.md", "handoff.md", "db-schema.md"], anyStatusRe, t.deprecated);
 
   const reqRiskInfo = blast && blast.requirement ? blast.requirement : { apis: [], tables: [] };
@@ -2567,9 +2707,17 @@ function restoreReq(args = []) {
   const reqId = (reqDirName.match(/^(REQ-\d+)/i) || ["", reqDirName])[1].toUpperCase();
   const slugPart = reqDirName.replace(/^REQ-\d+-?/i, "");
   const activeTargetDir = path.join(projectDir, reqDirName);
-  if (fs.existsSync(activeTargetDir)) {
+  const activeReqNum = parseReqIdNum(reqDirName);
+  const activeNumericCollision =
+    activeReqNum !== null && isExistingDir(projectDir)
+      ? fs
+          .readdirSync(projectDir, { withFileTypes: true })
+          .find((e) => e.isDirectory() && parseReqIdNum(e.name) === activeReqNum)
+      : null;
+  if (fs.existsSync(activeTargetDir) || activeNumericCollision) {
     rollbackEmptyLifecycleBranch(gitInfo);
-    fail(`現行目錄已存在同名需求，無法還原: project/${reqDirName}`);
+    const conflictName = activeNumericCollision ? activeNumericCollision.name : reqDirName;
+    fail(`現行目錄已存在同路徑或相同編號需求，無法還原: project/${conflictName}`);
     return;
   }
 
@@ -2577,9 +2725,9 @@ function restoreReq(args = []) {
 
   const langConfig = detectProjectLanguage(cwd);
   const t = getLangStrings(langConfig.code);
-  const deprecatedStatusRe =
-    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:已棄用|Deprecated|已弃用|廃止|폐기됨)(`?\*{0,2})\s*$/im;
-  replaceStatusInFiles(depAbsDir, ["srs.md", "handoff.md", "db-schema.md"], deprecatedStatusRe, t.pending);
+  const restoreStatusRe =
+    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:已棄用|Deprecated|已弃用|廃止|폐기됨|已審核|已核准|Approved|已审核|承認済み|승인됨)(`?\*{0,2})\s*$/im;
+  replaceStatusInFiles(depAbsDir, ["srs.md", "handoff.md", "db-schema.md"], restoreStatusRe, t.pending);
 
   const handoffAbs = path.join(depAbsDir, "handoff.md");
   if (isExistingFile(handoffAbs)) {
