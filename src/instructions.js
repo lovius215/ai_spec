@@ -411,6 +411,17 @@ function collectWorkspaceContext(cwd, isSourceRepoFlag, packageVersion) {
     ? parseIndexRows(fs.readFileSync(indexPath, "utf8"))
     : [];
 
+  const deprecatedDir = path.join(projectDir, "_deprecated");
+  const deprecatedIndexPath = path.join(deprecatedDir, "index.md");
+  const deprecated = isExistingFile(deprecatedIndexPath)
+    ? parseIndexRows(fs.readFileSync(deprecatedIndexPath, "utf8"))
+    : isExistingDir(deprecatedDir)
+      ? fs
+          .readdirSync(deprecatedDir, { withFileTypes: true })
+          .filter((e) => e.isDirectory() && /^REQ-\d+/i.test(e.name))
+          .map((e) => ({ id: (e.name.match(/^(REQ-\d+)/i) || ["", e.name])[1].toUpperCase(), title: e.name }))
+      : [];
+
   const drafts = [];
   if (isExistingDir(projectDir)) {
     for (const entry of fs.readdirSync(projectDir, { withFileTypes: true })) {
@@ -449,6 +460,10 @@ function collectWorkspaceContext(cwd, isSourceRepoFlag, packageVersion) {
       count: requirements.length,
       items: requirements
     },
+    deprecated: {
+      count: deprecated.length,
+      items: deprecated
+    },
     drafts,
     legacyFiles: {
       hasSkills,
@@ -479,6 +494,11 @@ function formatContextLines(context) {
         ? ` (${context.requirements.items.map((r) => r.id).join(", ")})`
         : ""
     }`,
+    ...(context.deprecated && context.deprecated.count > 0
+      ? [
+          `- 已棄用備份數: ${context.deprecated.count} (${context.deprecated.items.map((r) => r.id).join(", ")})`
+        ]
+      : []),
     `- 進行中草稿: ${context.drafts.length > 0 ? context.drafts.join(", ") : "無"}`
   ];
   if (context.legacyFiles.hasSkills || context.legacyFiles.hasRules) {
@@ -535,7 +555,7 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
       ...stages.map((s) => `- \`${s.stage}\` (${s.command}): ${s.summary}`),
       "",
       "## 常用規範與範本查詢",
-      "- `sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]`",
+      "- `sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map> [--with-rules] [--json]`",
       `- \`sa-spec rules [${availableRules.map((r) => r.name).join("|")}|all] [--list] [--json]\``,
       `- \`sa-spec templates [${availableTemplates.map((t) => t.name).join("|")}] [--lang <code>] [--list] [--json]\``
     ];

@@ -96,14 +96,21 @@ function checkDuplicateReqIds(cwd, options = {}) {
   const projectDir = path.join(cwd, "project");
   if (!isExistingDir(projectDir)) return silent ? [] : true;
 
-  const entries = fs.readdirSync(projectDir, { withFileTypes: true });
   const idDirsMap = new Map();
-  for (const entry of entries) {
-    if (entry.isDirectory() && isReqDirName(entry.name)) {
-      const id = normalizeReqIdKey(entry.name);
-      if (id) {
-        if (!idDirsMap.has(id)) idDirsMap.set(id, []);
-        idDirsMap.get(id).push(entry.name);
+  const scanDirs = [
+    { abs: projectDir, prefix: "" },
+    { abs: path.join(projectDir, DEPRECATED_DIR_NAME), prefix: `${DEPRECATED_DIR_NAME}/` }
+  ];
+  for (const { abs, prefix } of scanDirs) {
+    if (!isExistingDir(abs)) continue;
+    const entries = fs.readdirSync(abs, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory() && isReqDirName(entry.name)) {
+        const id = normalizeReqIdKey(entry.name);
+        if (id) {
+          if (!idDirsMap.has(id)) idDirsMap.set(id, []);
+          idDirsMap.get(id).push(`${prefix}${entry.name}`);
+        }
       }
     }
   }
@@ -177,7 +184,7 @@ function checkIndexSync(cwd, options = {}) {
 
   const deprecatedDir = path.join(projectDir, DEPRECATED_DIR_NAME);
   const deprecatedIndexPath = path.join(deprecatedDir, "index.md");
-  if (isExistingDir(deprecatedDir) && isExistingFile(deprecatedIndexPath)) {
+  if (isExistingDir(deprecatedDir)) {
     const depDirIds = new Set(
       fs
         .readdirSync(deprecatedDir, { withFileTypes: true })
@@ -185,20 +192,24 @@ function checkIndexSync(cwd, options = {}) {
         .map((e) => normalizeReqIdKey(e.name))
         .filter(Boolean)
     );
-    const depRows = parseIndexRows(fs.readFileSync(deprecatedIndexPath, "utf8"));
-    const depIndexedIds = new Set(
-      depRows.map((r) => normalizeReqIdKey(r.id) || String(r.id || "").trim().toUpperCase()).filter(Boolean)
-    );
-    const depMissing = Array.from(depDirIds).filter((id) => !depIndexedIds.has(id)).sort();
-    const depOrphan = Array.from(depIndexedIds).filter((id) => !depDirIds.has(id)).sort();
-    if (depMissing.length > 0 || depOrphan.length > 0) {
-      if (!silent) {
-        console.log("索引同步檢查: WARNING (project/_deprecated/index.md 與實際已棄用 REQ-* 目錄不同步)");
-        if (depMissing.length > 0) console.log(`  - 已棄用目錄存在但索引漏列: ${depMissing.join(", ")}`);
-        if (depOrphan.length > 0) console.log(`  - 棄用索引有紀錄但找不到對應目錄: ${depOrphan.join(", ")}`);
-        console.log("  修復建議：請執行 sa-spec reindex 重建索引。");
+    if (depDirIds.size > 0 || isExistingFile(deprecatedIndexPath)) {
+      const depRows = isExistingFile(deprecatedIndexPath)
+        ? parseIndexRows(fs.readFileSync(deprecatedIndexPath, "utf8"))
+        : [];
+      const depIndexedIds = new Set(
+        depRows.map((r) => normalizeReqIdKey(r.id) || String(r.id || "").trim().toUpperCase()).filter(Boolean)
+      );
+      const depMissing = Array.from(depDirIds).filter((id) => !depIndexedIds.has(id)).sort();
+      const depOrphan = Array.from(depIndexedIds).filter((id) => !depDirIds.has(id)).sort();
+      if (depMissing.length > 0 || depOrphan.length > 0) {
+        if (!silent) {
+          console.log("索引同步檢查: WARNING (project/_deprecated/index.md 與實際已棄用 REQ-* 目錄不同步)");
+          if (depMissing.length > 0) console.log(`  - 已棄用目錄存在但索引漏列: ${depMissing.join(", ")}`);
+          if (depOrphan.length > 0) console.log(`  - 棄用索引有紀錄但找不到對應目錄: ${depOrphan.join(", ")}`);
+          console.log("  修復建議：請執行 sa-spec reindex 重建索引。");
+        }
+        return silent ? { ok: false, missingInIndex: depMissing, orphanInIndex: depOrphan } : false;
       }
-      return silent ? { ok: false, missingInIndex: depMissing, orphanInIndex: depOrphan } : false;
     }
   }
 

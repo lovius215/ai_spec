@@ -120,7 +120,7 @@ sa-spec --version
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 要件を正式採番（改訂時は元の `REQ-xxx` を維持）し、既定で主ブランチへ自動マージ・push・feature ブランチ削除を実行します（主ブランチ保護時は自動退避してブランチを保持；PR 運用時は `--pr` を指定）。 |
 | `sa-spec deprecate --id REQ-001 [--reason "..."] [--superseded-by REQ-002] [--force] [--auto-merge \| --pr \| --no-merge]` | 確定済み要件を `project/_deprecated/` へ非推奨退避します（`REQ-001` 番号は永久予約・未採番ドラフトは拒否）、`handoff.md` に AI コード削除・移行ガイドを自動注入し、1-hop 依存がある場合は `--force` なしではブロックします。 |
 | `sa-spec restore --id REQ-001 [--auto-merge \| --pr \| --no-merge]` | `project/_deprecated/` の非推奨要件を `project/` へ復元します（元の ID を維持し、非推奨ガイドを除去して承認状態を保留に戻します）。 |
-| `sa-spec instructions [stage] [--with-rules] [--json]` | 現在のワークスペース状態、言語指示ディレクティブ、各段階の組み込み規範を出力します（`init` / `propose` / `analyze` / `commit` / `pdf` / `map`）。 |
+| `sa-spec instructions [stage] [--with-rules] [--json]` | 現在のワークスペース状態、言語指示ディレクティブ、各段階の組み込み規範を出力します（`init` / `propose` / `analyze` / `commit` / `deprecate` / `restore` / `pdf` / `map`）。 |
 | `sa-spec rules [name\|all] [--list] [--json]` | パッケージに組み込まれた補助ルールの一覧表示または内容参照を行います。 |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | プロジェクト言語または `--lang` に合わせてローカライズされたテンプレートを表示します。 |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 指定した `.md` または要件（`REQ-001`）を PDF 出力します（`--html` でブラウザ不要のスタンドアロン HTML 出力も可・デフォルトはローカル `plantuml` のみ）。 |

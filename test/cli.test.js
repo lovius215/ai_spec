@@ -2931,11 +2931,14 @@ test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, 
     const finProf = runCli(tmpDir, ["finalize", "--name", "profile"]);
     assert.equal(finProf.status, 0, finProf.stderr + finProf.stdout);
 
-    // 3. Deprecating REQ-001 without --force should block due to 1-hop dependent REQ-002
+    // 3. Deprecating REQ-001 without --force should block due to 1-hop dependent REQ-002 and NOT leave stray branch
+    const branchBeforeBlocked = runGit(tmpDir, ["rev-parse", "--abbrev-ref", "HEAD"]).trim();
     const blockedDep = runCli(tmpDir, ["deprecate", "--id", "REQ-001"]);
     assert.notEqual(blockedDep.status, 0);
     assert.match(blockedDep.stderr + blockedDep.stdout, /REQ-002/);
     assert.match(blockedDep.stderr + blockedDep.stdout, /--force/);
+    assert.equal(runGit(tmpDir, ["rev-parse", "--abbrev-ref", "HEAD"]).trim(), branchBeforeBlocked);
+    assert.doesNotMatch(runGit(tmpDir, ["branch", "--list"]), /feat\/deprecate-REQ-001/);
 
     // 4. Deprecating REQ-001 with --force succeeds, moves to project/_deprecated/, injects handoff, updates indexes
     const depOk = runCli(tmpDir, ["deprecate", "--id", "REQ-001", "--reason", "改用 OAuth2 SSO", "--superseded-by", "REQ-003", "--force"]);
@@ -3004,7 +3007,7 @@ test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, 
     assert.doesNotMatch(depIndexAfterRestore, /\| REQ-001 \|/);
     assert.match(depIndexAfterRestore, /\| REQ-002 \|/);
 
-    // 7. Chat command aliases scd (spec:deprecate) & scr (spec:restore) in instructions
+    // 7. Chat command aliases scd (spec:deprecate) & scr (spec:restore) + context.deprecated visibility
     const instDep = JSON.parse(runCli(tmpDir, ["instructions", "scd", "--json"]).stdout);
     assert.equal(instDep.stage, "deprecate");
     assert.equal(instDep.command, "spec:deprecate (scd)");
@@ -3013,6 +3016,43 @@ test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, 
     const instRes = JSON.parse(runCli(tmpDir, ["instructions", "scr", "--json"]).stdout);
     assert.equal(instRes.stage, "restore");
     assert.equal(instRes.command, "spec:restore (scr)");
+    assert.equal(instRes.context.deprecated.count, 1);
+    assert.equal(instRes.context.deprecated.items[0].id, "REQ-002");
+
+    // 8. Legacy `new --id REQ-002` must refuse reusing a deprecated ID
+    const reuseRes = runCli(tmpDir, ["new", "--id", "REQ-002", "--name", "reuse-attempt", "--no-ui"]);
+    assert.notEqual(reuseRes.status, 0);
+    assert.match(reuseRes.stderr + reuseRes.stdout, /永久保留|不可重複使用/);
+
+    // 9. Missing project/_deprecated/index.md must be flagged by check --strict --json
+    const depIdxPath = path.join(tmpDir, "project", "_deprecated", "index.md");
+    const savedDepIdx = fs.readFileSync(depIdxPath, "utf8");
+    fs.unlinkSync(depIdxPath);
+    const missingDepIdxCheck = JSON.parse(runCli(tmpDir, ["check", "--strict", "--json"]).stdout);
+    assert.equal(missingDepIdxCheck.ok, false);
+    assert.equal(missingDepIdxCheck.indexSync.ok, false);
+    fs.writeFileSync(depIdxPath, savedDepIdx, "utf8");
+
+    // 10. PR-mode restore + finalize on feat/restore-REQ-002 must preserve REQ-002 (never renumber to REQ-004)
+    const restorePr = runCli(tmpDir, ["restore", "--id", "REQ-002", "--pr"]);
+    assert.equal(restorePr.status, 0, restorePr.stderr + restorePr.stdout);
+    const restoredProfDir = path.join(tmpDir, "project", "REQ-002-profile");
+    for (const f of ["srs.md", "handoff.md", "db-schema.md"]) {
+      const p = path.join(restoredProfDir, f);
+      fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace(/待確認/g, "已審核"), "utf8");
+    }
+    const finRestoredPr = runCli(tmpDir, ["finalize", "--name", "REQ-002", "--pr"]);
+    assert.equal(finRestoredPr.status, 0, finRestoredPr.stderr + finRestoredPr.stdout);
+    assert.equal(fs.existsSync(restoredProfDir), true, "restored REQ-002 must keep its original ID on PR finalize");
+    assert.equal(fs.existsSync(path.join(tmpDir, "project", "REQ-004-profile")), false);
+
+    // 11. All 5 workflow SVGs include deprecate (scd), restore (scr), and DROP TABLE human guard
+    for (const lang of ["zh-TW", "en", "zh-CN", "ja", "ko"]) {
+      const svgText = fs.readFileSync(path.join(ROOT_DIR, "docs", `workflow.${lang}.svg`), "utf8");
+      assert.match(svgText, /scd/);
+      assert.match(svgText, /scr/);
+      assert.match(svgText, /DROP TABLE/);
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

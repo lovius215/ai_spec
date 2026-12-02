@@ -483,7 +483,20 @@ function createReqTemplate(args, label = "new") {
     return;
   }
 
-  // 傳統模式：指定序號
+  // 傳統模式：指定序號（檢查是否與已棄用永久保留編號衝突）
+  const targetNum = parseReqIdNum(id);
+  const deprecatedRoot = path.join(cwd, "project", DEPRECATED_DIR_NAME);
+  if (targetNum !== null && isExistingDir(deprecatedRoot)) {
+    const reservedMatch = fs
+      .readdirSync(deprecatedRoot, { withFileTypes: true })
+      .find((e) => e.isDirectory() && parseReqIdNum(e.name) === targetNum);
+    if (reservedMatch) {
+      fail(
+        `錯誤: 編號 ${id} 已被棄用需求 (project/${DEPRECATED_DIR_NAME}/${reservedMatch.name}) 永久保留，不可重複使用。`
+      );
+      return;
+    }
+  }
   const reqDir = path.join("project", `${id}-${slug}`);
   const umlDir = path.join(reqDir, "uml");
   const replacements = { REQ_ID: id, REQ_NAME: name };
@@ -2115,13 +2128,16 @@ function findReqDirInParent(parentDir, rawTarget) {
   return { matched };
 }
 
-function checkoutAnchoredFeatureBranch(targetBranch) {
+function checkoutAnchoredFeatureBranch(targetBranch, options = {}) {
+  const { pushOnCreate = true } = options;
   const mainBranch = detectMainBranch(cwd);
   const remote = getDefaultRemote(cwd);
   if (remote) {
     fetchRemote(cwd, remote);
   }
-  let activeBranch = getCurrentBranch(cwd);
+  const prevBranch = getCurrentBranch(cwd);
+  let activeBranch = prevBranch;
+  let createdLocal = false;
 
   if (activeBranch === targetBranch) {
     console.log(`已在目標分支: ${targetBranch}`);
@@ -2154,6 +2170,7 @@ function checkoutAnchoredFeatureBranch(targetBranch) {
         fail(`檢出遠端分支 ${remote}/${targetBranch} 失敗，已中止: ${(trackRes.stderr || trackRes.stdout || "").trim()}`);
         return null;
       }
+      createdLocal = true;
       console.log(`已檢出遠端分支: ${targetBranch}`);
     } else {
       let baseRef = mainBranch || null;
@@ -2181,15 +2198,25 @@ function checkoutAnchoredFeatureBranch(targetBranch) {
         fail(`建立分支 ${targetBranch} 失敗，已中止: ${(branchRes.stderr || branchRes.stdout || "").trim()}`);
         return null;
       }
+      createdLocal = true;
       console.log(`已從 ${baseRef || "HEAD"} 建立並切換至分支: ${targetBranch}`);
     }
     activeBranch = getCurrentBranch(cwd);
   }
 
-  if (remote && activeBranch === targetBranch && activeBranch !== mainBranch) {
+  if (pushOnCreate && remote && activeBranch === targetBranch && activeBranch !== mainBranch) {
     pushBranchToRemote(cwd, remote, activeBranch);
   }
-  return { mainBranch, remote, activeBranch };
+  return { mainBranch, remote, activeBranch, prevBranch, createdLocal };
+}
+
+function rollbackEmptyLifecycleBranch(gitInfo) {
+  if (!gitInfo || !gitInfo.createdLocal || !gitInfo.prevBranch || !gitInfo.activeBranch) return;
+  if (gitInfo.activeBranch === gitInfo.prevBranch) return;
+  const sw = spawnSync("git", ["checkout", gitInfo.prevBranch], { cwd, encoding: "utf8" });
+  if (sw.status === 0) {
+    spawnSync("git", ["branch", "-D", gitInfo.activeBranch], { cwd, encoding: "utf8" });
+  }
 }
 
 function appendLifecycleHistoryRow(historyAbsPath, { changeType, summary, status }) {
@@ -2325,10 +2352,13 @@ function commitAndAutoMergeLifecycleBranch({ args, currentBranch, mainBranch, re
 }
 
 function deprecateReq(args = []) {
-  const rawTarget =
+  const rawTargetInput =
     getOption(args, "--id") ||
     getOption(args, "--name") ||
     getPositionalArgs(args, ["--id", "--name", "--reason", "--superseded-by"])[0];
+  const rawTarget = rawTargetInput
+    ? String(rawTargetInput).trim().replace(/\\/g, "/").replace(/^project\/(?:_deprecated\/)?/i, "").replace(/\/+$/, "")
+    : "";
   const reason = getOption(args, "--reason") || "";
   const rawSuperseded = getOption(args, "--superseded-by");
   const supersededBy = rawSuperseded ? resolveReqIdOrFail(rawSuperseded) : "";
@@ -2345,14 +2375,42 @@ function deprecateReq(args = []) {
     return;
   }
 
+  // Reject unfinalized local drafts immediately before touching Git branches
+  const preSlug = slugify(rawTarget);
+  const preDraftDir = preSlug ? path.join(projectDir, preSlug) : null;
+  if (
+    parseReqIdNum(rawTarget) === null &&
+    preDraftDir &&
+    isExistingDir(preDraftDir) &&
+    isDraftSpecDir(preDraftDir, preSlug)
+  ) {
+    fail(
+      `錯誤: 草稿需求 "project/${preSlug}" 尚未完成定號，不可移入 ${DEPRECATED_DIR_NAME}/；若確定放棄此草稿，請直接刪除草稿目錄與 feature 分支。`
+    );
+    return;
+  }
+
+  const branchTokenMatch = rawTarget.match(/^(?:REQ-)?(\d+)/i);
+  const branchToken = branchTokenMatch
+    ? `REQ-${String(parseInt(branchTokenMatch[1], 10)).padStart(Math.max(3, branchTokenMatch[1].length), "0")}`
+    : preSlug || "target";
+
+  let gitInfo = null;
+  if (!args.includes("--no-branch") && isGitWorkingTree(cwd)) {
+    gitInfo = checkoutAnchoredFeatureBranch(`feat/deprecate-${branchToken}`, { pushOnCreate: false });
+    if (!gitInfo) return;
+  }
+
   const { matched, error } = findReqDirInParent(projectDir, rawTarget);
   if (error) {
+    rollbackEmptyLifecycleBranch(gitInfo);
     fail(error);
     return;
   }
   if (!matched) {
     const slug = slugify(rawTarget);
     const draftDir = slug ? path.join(projectDir, slug) : null;
+    rollbackEmptyLifecycleBranch(gitInfo);
     if (draftDir && isExistingDir(draftDir) && isDraftSpecDir(draftDir, slug)) {
       fail(
         `錯誤: 草稿需求 "project/${slug}" 尚未完成定號，不可移入 ${DEPRECATED_DIR_NAME}/；若確定放棄此草稿，請直接刪除草稿目錄與 feature 分支。`
@@ -2371,6 +2429,7 @@ function deprecateReq(args = []) {
   const riskMap = buildRiskMap(cwd);
   const blast = queryFocusBlastRadius(riskMap, reqDirName);
   if (blast && blast.directAffected.length > 0 && !force) {
+    rollbackEmptyLifecycleBranch(gitInfo);
     fail(
       `無法棄用 ${reqDirName}：仍有 ${blast.directAffected.length} 個現行需求直接依賴此需求（${blast.directAffected.join(", ")}）。\n` +
         `請先修訂依賴方（例如轉移共用資料表定義或移除引用），或於確認一併下線後加上 --force 執行。`
@@ -2378,15 +2437,12 @@ function deprecateReq(args = []) {
     return;
   }
 
-  let gitInfo = null;
-  if (!args.includes("--no-branch") && isGitWorkingTree(cwd)) {
-    gitInfo = checkoutAnchoredFeatureBranch(`feat/deprecate-${reqId}`);
-    if (!gitInfo) return;
-  }
-
   const reqAbsDir = path.join(projectDir, reqDirName);
-  if (!isExistingDir(reqAbsDir)) {
-    fail(`在分支中找不到需求目錄: project/${reqDirName}`);
+  const deprecatedRoot = path.join(projectDir, DEPRECATED_DIR_NAME);
+  const targetAbsDir = path.join(deprecatedRoot, reqDirName);
+  if (fs.existsSync(targetAbsDir)) {
+    rollbackEmptyLifecycleBranch(gitInfo);
+    fail(`備份目標目錄已存在: project/${DEPRECATED_DIR_NAME}/${reqDirName}`);
     return;
   }
 
@@ -2423,13 +2479,7 @@ function deprecateReq(args = []) {
     status: t.deprecated
   });
 
-  const deprecatedRoot = path.join(projectDir, DEPRECATED_DIR_NAME);
   fs.mkdirSync(deprecatedRoot, { recursive: true });
-  const targetAbsDir = path.join(deprecatedRoot, reqDirName);
-  if (fs.existsSync(targetAbsDir)) {
-    fail(`備份目標目錄已存在: project/${DEPRECATED_DIR_NAME}/${reqDirName}`);
-    return;
-  }
   fs.renameSync(reqAbsDir, targetAbsDir);
 
   reindexProject({ quiet: true });
@@ -2469,29 +2519,46 @@ function deprecateReq(args = []) {
 }
 
 function restoreReq(args = []) {
-  const rawTarget =
+  const rawTargetInput =
     getOption(args, "--id") ||
     getOption(args, "--name") ||
     getPositionalArgs(args, ["--id", "--name", "--reason"])[0];
+  const rawTarget = rawTargetInput
+    ? String(rawTargetInput).trim().replace(/\\/g, "/").replace(/^project\/(?:_deprecated\/)?/i, "").replace(/\/+$/, "")
+    : "";
   const reason = getOption(args, "--reason") || "";
   if (!rawTarget) {
     fail("Usage: sa-spec restore --id REQ-001 [--reason \"...\"] [--auto-merge | --pr | --no-merge] [--keep-branch]");
     return;
   }
 
+  const branchTokenMatch = rawTarget.match(/^(?:REQ-)?(\d+)/i);
+  const branchToken = branchTokenMatch
+    ? `REQ-${String(parseInt(branchTokenMatch[1], 10)).padStart(Math.max(3, branchTokenMatch[1].length), "0")}`
+    : slugify(rawTarget) || "target";
+
+  let gitInfo = null;
+  if (!args.includes("--no-branch") && isGitWorkingTree(cwd)) {
+    gitInfo = checkoutAnchoredFeatureBranch(`feat/restore-${branchToken}`, { pushOnCreate: false });
+    if (!gitInfo) return;
+  }
+
   const projectDir = path.join(cwd, "project");
   const deprecatedRoot = path.join(projectDir, DEPRECATED_DIR_NAME);
   if (!isExistingDir(deprecatedRoot)) {
+    rollbackEmptyLifecycleBranch(gitInfo);
     fail(`找不到備份目錄 project/${DEPRECATED_DIR_NAME}/。`);
     return;
   }
 
   const { matched, error } = findReqDirInParent(deprecatedRoot, rawTarget);
   if (error) {
+    rollbackEmptyLifecycleBranch(gitInfo);
     fail(error);
     return;
   }
   if (!matched) {
+    rollbackEmptyLifecycleBranch(gitInfo);
     fail(`在 project/${DEPRECATED_DIR_NAME}/ 中找不到可還原的需求: "${rawTarget}"。`);
     return;
   }
@@ -2501,21 +2568,12 @@ function restoreReq(args = []) {
   const slugPart = reqDirName.replace(/^REQ-\d+-?/i, "");
   const activeTargetDir = path.join(projectDir, reqDirName);
   if (fs.existsSync(activeTargetDir)) {
+    rollbackEmptyLifecycleBranch(gitInfo);
     fail(`現行目錄已存在同名需求，無法還原: project/${reqDirName}`);
     return;
   }
 
-  let gitInfo = null;
-  if (!args.includes("--no-branch") && isGitWorkingTree(cwd)) {
-    gitInfo = checkoutAnchoredFeatureBranch(`feat/restore-${reqId}`);
-    if (!gitInfo) return;
-  }
-
   const depAbsDir = path.join(deprecatedRoot, reqDirName);
-  if (!isExistingDir(depAbsDir)) {
-    fail(`在分支中找不到已棄用需求目錄: project/${DEPRECATED_DIR_NAME}/${reqDirName}`);
-    return;
-  }
 
   const langConfig = detectProjectLanguage(cwd);
   const t = getLangStrings(langConfig.code);
@@ -2586,7 +2644,7 @@ Usage:
   sa-spec finalize --name <login|REQ-001> [--slug login] [--auto-merge | --pr | --no-merge] [--keep-branch] [--skip-check]
   sa-spec deprecate --id REQ-001 [--reason "..."] [--superseded-by REQ-002] [--force] [--auto-merge | --pr | --no-merge] [--keep-branch]
   sa-spec restore --id REQ-001 [--reason "..."] [--auto-merge | --pr | --no-merge] [--keep-branch]
-  sa-spec instructions [init|propose|analyze|commit|pdf|map] [--with-rules] [--json]
+  sa-spec instructions [init|propose|analyze|commit|deprecate|restore|pdf|map] [--with-rules] [--json]
   sa-spec rules [name|all] [--list] [--json]
   sa-spec templates [name] [--lang <code>] [--list] [--json]
   sa-spec template <system-spec|req> [options]

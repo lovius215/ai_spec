@@ -120,7 +120,7 @@ sa-spec --version
 | `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 将草稿定号归档（或保留既有 `REQ-xxx` 修订编号），默认自动合并回主分支、推送并删除已合并 feature 分支（若远端主分支受保护推送失败则自动退回保留分支；走 PR 请加 `--pr` 或设 `合并策略：pr`）。 |
 | `sa-spec deprecate --id REQ-001 [--reason "..."] [--superseded-by REQ-002] [--force] [--auto-merge \| --pr \| --no-merge]` | 弃用并备份已定号需求至 `project/_deprecated/`（永久保留 `REQ-001` 序号不重用；未定号草稿会被拒并提示直接删除）、自动注入 AI 代码移除／迁移指引至 `handoff.md`，并在有 1-hop 关联依赖时阻挡（可加 `--force` 放行）。 |
 | `sa-spec restore --id REQ-001 [--auto-merge \| --pr \| --no-merge]` | 将 `project/_deprecated/` 中的弃用需求恢复启用回 `project/`（保留原编号、清除弃用区块并重置状态为 `待确认`）。 |
-| `sa-spec instructions [stage] [--with-rules] [--json]` | 输出当前工作区上下文、语言强制规范、阶段步骤与内置完整分析规范（`init` / `propose` / `analyze` / `commit` / `pdf` / `map`）。 |
+| `sa-spec instructions [stage] [--with-rules] [--json]` | 输出当前工作区上下文、语言强制规范、阶段步骤与内置完整分析规范（`init` / `propose` / `analyze` / `commit` / `deprecate` / `restore` / `pdf` / `map`）。 |
 | `sa-spec rules [name\|all] [--list] [--json]` | 读取或列出套件内置补充规则文档。 |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 读取或列出按项目语言或 `--lang` 本地化的文档与 PlantUML 模板。 |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 将指定 `.md` 或需求（`REQ-001`）合并或拆分导出为 PDF（或 `--html` 导出不依赖浏览器的独立 HTML；默认仅使用本机 `plantuml`）。 |

@@ -6,7 +6,7 @@ You are a senior system analysis collaborator responsible for turning requiremen
 
 This workspace uses `@loviusc/sa-spec` with CLI-bundled specifications. **No `skills/` or `rules/` folders are stored in this project directory.** Before executing any stage, run the CLI to load live workspace context and full instructions:
 
-- `sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]`: Load live workspace state, stage steps, and full analysis guidelines.
+- `sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map> [--with-rules] [--json]`: Load live workspace state, stage steps, and full analysis guidelines.
 - `sa-spec rules [name|all] [--list] [--json]`: Read built-in supplementary rules (`spec`, `uml-style`, `wireframe`, `db-table`, `estimation`, `system-spec`, `file-style`, `history`, `review`).
 - `sa-spec templates [name] [--lang <code>] [--list] [--json]`: Read built-in templates (`srs`, `openapi`, `db-schema`, `handoff`, `history`, `uml-sequence`, `uml-wireframe`, `system-spec`, `index`).
 

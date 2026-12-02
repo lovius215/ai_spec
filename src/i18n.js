@@ -83,7 +83,7 @@ const LANG_COPY = {
     ],
     readmeCmdsTitle: "常用指令",
     readmeCmds: [
-      "`sa-spec instructions <init|propose|analyze|commit|pdf|map>`：讀取對應階段流程與完整分析規範",
+      "`sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map>`：讀取對應階段流程與完整分析規範",
       "`sa-spec rules [name|all]`：查詢內建補充規則",
       "`sa-spec templates [name] [--lang <code>]`：讀取內建規格範本",
       "`sa-spec check`：檢查專案結構、規範版本、需求交付物完整性與重複序號",
@@ -164,7 +164,7 @@ const LANG_COPY = {
     ],
     readmeCmdsTitle: "Common Commands",
     readmeCmds: [
-      "`sa-spec instructions <init|propose|analyze|commit|pdf|map>`: Load live workspace context and stage instructions",
+      "`sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map>`: Load live workspace context and stage instructions",
       "`sa-spec rules [name|all]`: Read built-in analysis rule documents",
       "`sa-spec templates [name] [--lang <code>]`: Read built-in specification and UML templates",
       "`sa-spec check`: Validate workspace structure, spec version, requirement completeness, and duplicate IDs",
@@ -245,7 +245,7 @@ const LANG_COPY = {
     ],
     readmeCmdsTitle: "常用指令",
     readmeCmds: [
-      "`sa-spec instructions <init|propose|analyze|commit|pdf|map>`：获取当前工作区上下文与阶段规范",
+      "`sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map>`：获取当前工作区上下文与阶段规范",
       "`sa-spec rules [name|all]`：查询内置补充规则",
       "`sa-spec templates [name] [--lang <code>]`：读取内置规格模板",
       "`sa-spec check`：校验项目结构、规范版本、交付物完整性与编号唯一性",
@@ -326,7 +326,7 @@ const LANG_COPY = {
     ],
     readmeCmdsTitle: "主なコマンド",
     readmeCmds: [
-      "`sa-spec instructions <init|propose|analyze|commit|pdf|map>`: ワークスペース状態と手順を取得",
+      "`sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map>`: ワークスペース状態と手順を取得",
       "`sa-spec rules [name|all]`: 組み込みルールを参照",
       "`sa-spec templates [name] [--lang <code>]`: 組み込みテンプレートを読み込む",
       "`sa-spec check`: 構成、仕様バージョン、成果物整合性、番号重複を検証",
@@ -407,7 +407,7 @@ const LANG_COPY = {
     ],
     readmeCmdsTitle: "주요 명령어",
     readmeCmds: [
-      "`sa-spec instructions <init|propose|analyze|commit|pdf|map>`: 현재 워크스페이스 컨텍스트와 단계별 지침 조회",
+      "`sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map>`: 현재 워크스페이스 컨텍스트와 단계별 지침 조회",
       "`sa-spec rules [name|all]`: 내장 규칙 조회",
       "`sa-spec templates [name] [--lang <code>]`: 내장 문서 템플릿 조회",
       "`sa-spec check`: 필수 구조, 사양 버전, 산출물 무결성 및 중복 번호 검증",
@@ -1020,7 +1020,7 @@ const AGENTS_LOCALIZED = {
 
 本项目采用 \`@loviusc/sa-spec\` CLI 内置规范架构，**项目目录内不保留 \`skills/\` 与 \`rules/\` 文件夹**，完整规则与模板均由全局 \`sa-spec\` CLI 动态提供。执行任务前请先运行以下命令：
 
-- \`sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]\`：获取当前工作区上下文与完整分析规范。
+- \`sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map> [--with-rules] [--json]\`：获取当前工作区上下文与完整分析规范。
 - \`sa-spec rules [name|all] [--list] [--json]\`：读取内置补充规则。
 - \`sa-spec templates [name] [--lang <code>] [--list] [--json]\`：读取内置规格模板。
 
@@ -1064,7 +1064,7 @@ const AGENTS_LOCALIZED = {
 
 本プロジェクトは \`@loviusc/sa-spec\` CLI の組み込み規範アーキテクチャを採用しており、**プロジェクト配下に \`skills/\` や \`rules/\` フォルダは保持しません**。実行前に必ず以下のコマンドで最新コンテキストと規範を取得してください：
 
-- \`sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]\`: 現在のワークスペース状態・ステップ・分析規範を取得します。
+- \`sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map> [--with-rules] [--json]\`: 現在のワークスペース状態・ステップ・分析規範を取得します。
 - \`sa-spec rules [name|all] [--list] [--json]\`: 組み込み補足ルールを読み込みます。
 - \`sa-spec templates [name] [--lang <code>] [--list] [--json]\`: 組み込みテンプレートを読み込みます。
 
@@ -1108,7 +1108,7 @@ const AGENTS_LOCALIZED = {
 
 본 프로젝트는 \`@loviusc/sa-spec\` CLI 내장 규범 아키텍처를 사용하며, **프로젝트 디렉터리에 \`skills/\` 및 \`rules/\` 폴더를 두지 않습니다**. 작업 전 반드시 아래 명령으로 최신 컨텍스트와 규범을 조회하세요:
 
-- \`sa-spec instructions <init|propose|analyze|commit|pdf|map> [--with-rules] [--json]\`: 현재 워크스페이스 상태, 단계별 절차, 전체 분석 규범을 가져옵니다.
+- \`sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map> [--with-rules] [--json]\`: 현재 워크스페이스 상태, 단계별 절차, 전체 분석 규범을 가져옵니다.
 - \`sa-spec rules [name|all] [--list] [--json]\`: 내장 세부 규칙을 조회합니다.
 - \`sa-spec templates [name] [--lang <code>] [--list] [--json]\`: 내장 문서 템플릿을 조회합니다.
 

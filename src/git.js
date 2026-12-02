@@ -156,7 +156,7 @@ function getLatestMaxReqId(cwd, projectDir, mainBranch, remoteName = "origin", e
 function remoteBranchHasReqId(cwd, remote, mainBranch, reqId) {
   if (!remote || !mainBranch || !reqId) return false;
   fetchRemote(cwd, remote);
-  const lsRes = spawnSync("git", ["ls-tree", "-d", "--name-only", `${remote}/${mainBranch}`, "project/"], {
+  const lsRes = spawnSync("git", ["ls-tree", "-d", "--name-only", `${remote}/${mainBranch}`, "project/", "project/_deprecated/"], {
     cwd,
     encoding: "utf8"
   });
@@ -178,7 +178,7 @@ function remoteBranchHasReqId(cwd, remote, mainBranch, reqId) {
 
 function branchHasExactReqDir(cwd, ref, dirName) {
   if (!ref || !dirName) return false;
-  const lsRes = spawnSync("git", ["ls-tree", "-d", "--name-only", ref, "project/"], {
+  const lsRes = spawnSync("git", ["ls-tree", "-d", "--name-only", ref, "project/", "project/_deprecated/"], {
     cwd,
     encoding: "utf8"
   });
