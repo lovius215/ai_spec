@@ -287,6 +287,7 @@ sa-spec check
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 讀取或列出套件內建規格與圖表範本（依專案語言或 `--lang` 輸出對應語系的 `srs`、`db-schema`、`handoff`、`history`、`uml-main`、`uml-wireframe` 等）。 |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 將指定 `.md` 或需求目錄匯出為 PDF（或加 `--html` 輸出不依賴瀏覽器的獨立 HTML；優先使用本機 `plantuml` 轉繪 SVG，預設不外傳公開伺服器）。 |
 | `sa-spec impact [--json]` | 掃描 `project/` 產出跨需求 API / DB 輕量影響矩陣並偵測潛在重疊碰撞（亦自動注入 `sa-spec instructions analyze`）。 |
+| `sa-spec map [--focus <REQ-001\|table\|api>] [--puml] [--html] [--output <path>] [--json]` | 產出全專案**關聯與風險心智圖**（含 1-hop 直接影響、2-hop 連鎖爆炸半徑、紅／黃／綠可解釋風險評級，支援 PlantUML `@startmindmap` 與離線互動 HTML 圖譜；`new`、`revise`、`instructions analyze` 會自動觸發預檢）。 |
 | `sa-spec reindex` | 掃描 `project/REQ-*` 目錄，依專案鎖定語言與序號重新生成 `project/index.md`（自動從 `srs.md` 擷取標題與 `## 摘要`）。 |
 | `sa-spec check [--strict] [--json] [--allow-multi-req]` | 檢查核心檔案、規範版本鎖定、重複序號、跨文件契約一致性、OpenAPI/PlantUML 語法與**已審核需求佔位內容完整度**（加 `--json` 輸出結構化規則碼與修復建議；加 `--strict` 時版本不一致、舊版 `skills/`/`rules/` 或未授權多 `REQ-*` 修改皆回傳 exit code `1`）。 |
 
@@ -750,6 +751,10 @@ git push origin master
 - 衝突攔截示範：[`examples/basic-login/CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)。
 
 ## 更新紀錄
+
+### v0.2.14
+- **關聯與風險心智圖 (`sa-spec map`) 與全語系文件同步**：
+  - 新增 `sa-spec map [--focus <REQ-001|table|api>] [--puml] [--html] [--json]`，自動計算 1-hop 直接影響、2-hop 連鎖爆炸半徑與紅／黃／綠風險評級，並於 `new`、`revise`、`instructions analyze` 自動檢查、`finalize` 同步更新 `project/mindmap.puml`；同步補齊 5 語系 `README*.md`。
 
 ### v0.2.13
 - **`scc` 預設自動合併清分支、既有 `REQ-xxx` 修訂分支與多語佔位詞閘門強化**：

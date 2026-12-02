@@ -103,13 +103,15 @@ sa-spec --version
 | コマンド | 説明 |
 |---|---|
 | `sa-spec init [--full] [--hooks] [--lang <lang>]` | `skills/` や `rules/` をプロジェクトに出力せずクリーンな骨格を初期化します（`--full` は互換用・`--hooks` で Git `pre-commit` ガードレールも導入・5 言語対応）。 |
-| `sa-spec new [--id REQ-001] --name login [--slug login] [--branch]` | 要件テンプレートを作成します（日本語など非 ASCII 名には `--slug <ascii-slug>` を指定）。`--id` を省略すると `feat/<slug>` ドラフトモードで開始します。 |
-| `sa-spec finalize --name login [--slug login] [--auto-merge \| --pr \| --no-merge]` | ドラフト要件に最新の連続番号を割り当てます（既定は安全な PR モード。自動マージする場合は `--auto-merge` または `マージ戦略：auto-merge` を指定）。 |
+| `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | 要件テンプレートを作成します（非 ASCII 名には `--slug <ascii-slug>`、`--no-ui` でバックエンド専用を作成）。`--id` 省略時は `feat/<slug>` ドラフトで開始します。 |
+| `sa-spec revise --id REQ-001 [--no-branch]` | 確定済み要件の改訂ブランチ `feat/REQ-001-<slug>` を最新主ブランチから作成（remote へ自動 push、承認状態を保留へ戻し元の `REQ-001` 番号を維持）。 |
+| `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 要件を正式採番（改訂時は元の `REQ-xxx` を維持）し、既定で主ブランチへ自動マージ・push・feature ブランチ削除を実行します（主ブランチ保護時は自動退避してブランチを保持；PR 運用時は `--pr` を指定）。 |
 | `sa-spec instructions [stage] [--with-rules] [--json]` | 現在のワークスペース状態、言語指示ディレクティブ、各段階の組み込み規範を出力します。 |
 | `sa-spec rules [name\|all] [--list] [--json]` | パッケージに組み込まれた補助ルールの一覧表示または内容参照を行います。 |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | プロジェクト言語または `--lang` に合わせてローカライズされたテンプレートを表示します。 |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 指定した `.md` または要件（`REQ-001`）を PDF 出力します（`--html` でブラウザ不要のスタンドアロン HTML 出力も可・デフォルトはローカル `plantuml` のみ）。 |
 | `sa-spec impact [--json]` | `project/` をスキャンし、要件間の API / DB 影響マトリクスと重複候補を軽量出力します（`instructions analyze` にも自動統合）。 |
+| `sa-spec map [--focus <REQ-001\|table\|api>] [--puml] [--html] [--output <path>] [--json]` | 要件間の**関連・リスクマインドマップ**を生成（1-hop 直接影響・2-hop 連鎖影響範囲・高/中/低リスク評価、PlantUML `@startmindmap` とオフライン対話型 HTML 対応；`new`/`revise`/`instructions analyze` で自動検証）。 |
 | `sa-spec reindex` | `project/REQ-*` をスキャンし、SRS のタイトル・概要を抽出して `project/index.md` を再構築します。 |
 | `sa-spec check [--strict] [--json] [--allow-multi-req]` | 必須ファイル・番号重複・ドキュメント間整合性・OpenAPI YAML 構造・成果物完全性を検証します（`--json` で機械可読な修正ヒントを出力、`--strict` ではバージョン不一致・旧 `skills/`/`rules/`・複数 `REQ-*` 同時変更も失敗扱い、`--allow-multi-req` で許可）。 |
 | `sa-spec hooks [install\|remove\|status] [--force]` | コミット前に `sa-spec check --strict` を自動実行する Git `pre-commit` hook を導入・削除・確認します（既存のカスタム hook は保護）。 |

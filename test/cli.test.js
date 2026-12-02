@@ -2444,3 +2444,160 @@ test("#36 revise anchors to main (no unrelated feature leak) & aborts on checkou
     fs.rmSync(workDir, { recursive: true, force: true });
   }
 });
+
+test("#37 sa-spec map: 1-hop/2-hop blast radius, FK & REQ-ref edges, risk scoring, --focus, --puml, --html, and auto-checks on new/revise/analyze/finalize", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-37-map-"));
+  try {
+    execFileSync("git", ["init", "-b", "main"], { cwd: tmpDir });
+    execFileSync("git", ["config", "user.email", "sa@example.com"], { cwd: tmpDir });
+    execFileSync("git", ["config", "user.name", "SA"], { cwd: tmpDir });
+
+    assert.equal(runCli(tmpDir, ["init", "--lang", "zh-TW"]).status, 0);
+    execFileSync("git", ["add", "-A"], { cwd: tmpDir });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: tmpDir });
+
+    // Create 3-node chain: REQ-001 (users, auth) <--FK-- REQ-002 (orders -> users, shared orders) <--shared table-- REQ-003 (invoices + orders, payment)
+    assert.equal(runCli(tmpDir, ["new", "--id", "REQ-001", "--name", "auth", "--no-ui"]).status, 0);
+    const req1 = path.join(tmpDir, "project", "REQ-001-auth");
+    fs.writeFileSync(
+      path.join(req1, "srs.md"),
+      "# REQ-001 會員認證 SRS\n\n- 狀態：已審核\n- 使用者/角色：一般會員、系統管理員\n\n## 摘要\nJWT 登入驗證與權限控管。\n\n## 功能需求\n- 使用 JWT 驗證。\n\n## 驗收條件\n- 通過。\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req1, "openapi.yaml"),
+      "openapi: 3.0.3\ninfo:\n  title: Auth\n  version: 0.1.0\npaths:\n  /api/v1/auth/login:\n    post:\n      responses:\n        '200':\n          description: ok\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req1, "db-schema.md"),
+      "# REQ-001 DB\n\n## users\n```sql\nCREATE TABLE users (id BIGSERIAL PRIMARY KEY, password_hash TEXT NOT NULL);\n```\n",
+      "utf8"
+    );
+
+    assert.equal(runCli(tmpDir, ["new", "--id", "REQ-002", "--name", "orders", "--no-ui"]).status, 0);
+    const req2 = path.join(tmpDir, "project", "REQ-002-orders");
+    fs.writeFileSync(
+      path.join(req2, "srs.md"),
+      "# REQ-002 訂單管理 SRS\n\n- 狀態：已審核\n- 使用者/角色：一般會員\n\n## 摘要\n依賴 REQ-001 驗證後建立訂單。\n\n## 功能需求\n- 建立訂單。\n\n## 驗收條件\n- 通過。\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req2, "openapi.yaml"),
+      "openapi: 3.0.3\ninfo:\n  title: Orders\n  version: 0.1.0\npaths:\n  /api/v1/orders:\n    post:\n      responses:\n        '201':\n          description: created\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req2, "db-schema.md"),
+      "# REQ-002 DB\n\n## orders\n```sql\nCREATE TABLE orders (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id));\n```\n",
+      "utf8"
+    );
+
+    assert.equal(runCli(tmpDir, ["new", "--id", "REQ-003", "--name", "billing", "--no-ui"]).status, 0);
+    const req3 = path.join(tmpDir, "project", "REQ-003-billing");
+    fs.writeFileSync(
+      path.join(req3, "srs.md"),
+      "# REQ-003 金流帳單 <script>alert(1)</script> SRS\n\n- 狀態：待確認\n\n## 摘要\n透過 Stripe 與 Webhook 處理付款與退款。\n\n## 功能需求\n- 扣款。\n\n## 驗收條件\n- 通過。\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req3, "openapi.yaml"),
+      "openapi: 3.0.3\ninfo:\n  title: Billing\n  version: 0.1.0\npaths:\n  /api/v1/payments:\n    post:\n      responses:\n        '200':\n          description: ok\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req3, "db-schema.md"),
+      "# REQ-003 DB\n\n## orders\n- 更新付款狀態\n\n## invoices\n- id\n",
+      "utf8"
+    );
+
+    execFileSync("git", ["add", "-A"], { cwd: tmpDir });
+    execFileSync("git", ["commit", "-m", "seed 3 reqs"], { cwd: tmpDir });
+
+    // 1. Full map JSON verifies 1-hop & 2-hop transitive blast radius + roles/externals/risk scoring
+    const mapJsonRes = runCli(tmpDir, ["map", "--json"]);
+    assert.equal(mapJsonRes.status, 0, mapJsonRes.stderr);
+    const mapData = JSON.parse(mapJsonRes.stdout);
+    assert.equal(mapData.summary.totalRequirements, 3);
+    const r1 = mapData.requirements.find((r) => r.dir === "REQ-001-auth");
+    const r3 = mapData.requirements.find((r) => r.dir === "REQ-003-billing");
+    assert.deepEqual(r1.directNeighbors, ["REQ-002-orders"]);
+    assert.deepEqual(r1.indirectNeighbors, [{ dir: "REQ-003-billing", via: "REQ-002-orders" }]);
+    assert.ok(r1.roles.includes("一般會員"));
+    assert.ok(r3.externals.includes("Stripe") && r3.externals.includes("Webhook"));
+    assert.ok(r3.riskScore >= 50 && (r3.riskLevel === "HIGH" || r3.riskLevel === "MEDIUM"));
+
+    // 2. --focus works for REQ, DB table, and API path; unknown target exits non-zero
+    const focusReq = runCli(tmpDir, ["map", "--focus", "REQ-001", "--json"]);
+    assert.equal(focusReq.status, 0, focusReq.stderr);
+    const focusReqParsed = JSON.parse(focusReq.stdout);
+    assert.equal(focusReqParsed.focus.targetType, "requirement");
+    assert.deepEqual(focusReqParsed.focus.directAffected, ["REQ-002-orders"]);
+    assert.deepEqual(focusReqParsed.focus.indirectAffected, [{ dir: "REQ-003-billing", via: "REQ-002-orders" }]);
+
+    const focusTbl = runCli(tmpDir, ["map", "--focus", "orders"]);
+    assert.equal(focusTbl.status, 0, focusTbl.stderr);
+    assert.match(focusTbl.stdout, /目標類型: table/);
+    assert.match(focusTbl.stdout, /REQ-002-orders, REQ-003-billing/);
+    assert.match(focusTbl.stdout, /REQ-001-auth/);
+
+    const focusApi = runCli(tmpDir, ["map", "--focus", "/api/v1/auth/login"]);
+    assert.equal(focusApi.status, 0, focusApi.stderr);
+    assert.match(focusApi.stdout, /目標類型: api/);
+
+    const focusMiss = runCli(tmpDir, ["map", "--focus", "nonexistent-xyz"]);
+    assert.notEqual(focusMiss.status, 0);
+
+    // 3. --puml generates valid single-diagram @startmindmap and --html generates XSS-safe interactive HTML
+    const pumlRes = runCli(tmpDir, ["map", "--puml"]);
+    assert.equal(pumlRes.status, 0, pumlRes.stderr);
+    const pumlPath = path.join(tmpDir, "project", "mindmap.puml");
+    const pumlText = fs.readFileSync(pumlPath, "utf8");
+    assert.match(pumlText, /^@startmindmap/m);
+    assert.match(pumlText, /^@endmindmap/m);
+    assert.match(pumlText, /REQ-001-auth/);
+    assert.match(pumlText, /核心共享資料表/);
+
+    const htmlRes = runCli(tmpDir, ["map", "--html"]);
+    assert.equal(htmlRes.status, 0, htmlRes.stderr);
+    const htmlPath = path.join(tmpDir, "project", "risk-map.html");
+    const htmlText = fs.readFileSync(htmlPath, "utf8");
+    assert.match(htmlText, /<!DOCTYPE html>/i);
+    assert.match(htmlText, /<svg id="svg"/);
+    assert.doesNotMatch(htmlText, /<script>alert\(1\)<\/script>/, "embedded JSON/HTML must escape </script>");
+
+    // 4. Auto-checks fire on new, revise, instructions analyze, and finalize refreshes existing project/mindmap.puml
+    fs.rmSync(htmlPath, { force: true });
+    execFileSync("git", ["add", "project/mindmap.puml"], { cwd: tmpDir });
+    execFileSync("git", ["commit", "-m", "track mindmap"], { cwd: tmpDir });
+
+    const newRes = runCli(tmpDir, ["new", "--name", "orders-export", "--branch", "--no-ui"]);
+    assert.equal(newRes.status, 0, newRes.stderr);
+    assert.match(newRes.stdout, /\[關聯與風險預檢\]/);
+    assert.match(newRes.stdout, /REQ-002-orders/);
+
+    const finRes = runCli(tmpDir, ["finalize", "--name", "orders-export"]);
+    assert.equal(finRes.status, 0, finRes.stderr);
+    assert.match(finRes.stdout, /已同步更新關聯與風險心智圖: project\/mindmap\.puml/);
+    assert.match(fs.readFileSync(pumlPath, "utf8"), /REQ-004-orders-export/);
+
+    const revRes = runCli(tmpDir, ["revise", "--id", "REQ-001"]);
+    assert.equal(revRes.status, 0, revRes.stderr);
+    assert.match(revRes.stdout, /\[修訂關聯與風險檢查\]/);
+    assert.match(revRes.stdout, /REQ-002-orders/);
+    assert.match(revRes.stdout, /REQ-003-billing/);
+
+    const instAnalyze = runCli(tmpDir, ["instructions", "analyze", "--json"]);
+    assert.equal(instAnalyze.status, 0, instAnalyze.stderr);
+    const instParsed = JSON.parse(instAnalyze.stdout);
+    assert.ok(instParsed.riskMap && instParsed.riskMap.summary.totalRequirements === 4);
+
+    // 5. examples/basic-login live risk map reports HIGH risk on shared login API & users table
+    const exampleMapRes = runCli(path.resolve(__dirname, "..", "examples", "basic-login"), ["map", "--json"]);
+    assert.equal(exampleMapRes.status, 0, exampleMapRes.stderr);
+    const exampleMap = JSON.parse(exampleMapRes.stdout);
+    assert.equal(exampleMap.summary.highRiskCount, 2);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -21,6 +21,7 @@ const {
   getDefaultRemote
 } = require("./git");
 const { isDraftSpecDir, isExistingDir, isExistingFile, buildImpactIndex } = require("./validator");
+const { buildRiskMap, formatRiskMapMarkdownSummary } = require("./map");
 
 const STAGE_ALIASES = {
   init: "init",
@@ -472,6 +473,7 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
     : [];
 
   const impactIndex = stage.stage === "analyze" ? buildImpactIndex(cwd) : null;
+  const riskMap = stage.stage === "analyze" || stage.stage === "propose" ? buildRiskMap(cwd) : null;
 
   if (asJson) {
     const payload = {
@@ -484,6 +486,7 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
       },
       context,
       ...(impactIndex ? { impactIndex } : {}),
+      ...(riskMap ? { riskMap } : {}),
       executionProtocol: EXECUTION_PROTOCOL,
       ...(languageDirective ? { languageDirective } : {}),
       steps: stage.steps,
@@ -532,6 +535,14 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
           ...(impactIndex.tableCollisions.length > 0
             ? [`- 潛在 DB Table 重疊: ${impactIndex.tableCollisions.map((c) => `${c.table} (${c.dirs.join(", ")})`).join("；")}`]
             : [])
+        ]
+      : []),
+    ...(riskMap && riskMap.summary.totalRequirements > 0
+      ? [
+          "",
+          "## 關聯與風險心智圖摘要 (Risk & Blast Radius Map)",
+          ...formatRiskMapMarkdownSummary(riskMap),
+          "- 進階查詢: `sa-spec map --focus <REQ-xxx|table|api>`、`sa-spec map --puml`、`sa-spec map --html`"
         ]
       : []),
     "",
@@ -625,12 +636,12 @@ function getTemplatesPackageVersion(templatesDir) {
   try {
     const pkgPath = path.join(templatesDir, "..", "package.json");
     if (fs.existsSync(pkgPath)) {
-      return JSON.parse(fs.readFileSync(pkgPath, "utf8")).version || "0.2.13";
+      return JSON.parse(fs.readFileSync(pkgPath, "utf8")).version || "0.2.14";
     }
   } catch {
     // ignore read failure
   }
-  return "0.2.13";
+  return "0.2.14";
 }
 
 function buildLocalizedTemplateByName(name, langConfig, templatesDir) {

@@ -103,13 +103,15 @@ sa-spec --version
 | 명령어 | 설명 |
 |---|---|
 | `sa-spec init [--full] [--hooks] [--lang <lang>]` | 프로젝트 디렉토리에 `skills/`·`rules/`를 노출하지 않고 깔끔한 워크스페이스 골격을 생성합니다 (`--full`은 하위 호환용, `--hooks`로 Git `pre-commit` 가드레일 설치, 5개 언어 지원). |
-| `sa-spec new [--id REQ-001] --name login [--slug login] [--branch]` | 요구사항 템플릿 폴더를 생성합니다(한국어 등 비 ASCII 이름은 `--slug <ascii-slug>` 지정 필수). `--id` 생략 시 `feat/<slug>` 초안 브랜치로 시작합니다. |
-| `sa-spec finalize --name login [--slug login] [--auto-merge \| --pr \| --no-merge]` | 초안 요구사항에 최신 번호를 부여합니다(기본값은 안전한 PR 모드, 자동 병합 시 `--auto-merge` 또는 `병합 전략：auto-merge` 지정). |
+| `sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]` | 요구사항 템플릿을 생성합니다(비 ASCII 이름은 `--slug <ascii-slug>`, `--no-ui`는 백엔드 전용). `--id` 생략 시 `feat/<slug>` 초안 브랜치로 시작합니다. |
+| `sa-spec revise --id REQ-001 [--no-branch]` | 확정된 요구사항 수정을 위해 최신 메인 브랜치에서 `feat/REQ-001-<slug>` 브랜치를 생성합니다(remote 자동 push, 상태를 확인 대기로 초기화하고 기존 `REQ-001` 번호 유지). |
+| `sa-spec finalize --name <login\|REQ-001> [--slug login] [--auto-merge \| --pr \| --no-merge] [--keep-branch]` | 번호를 확정하고(수정 시 기존 `REQ-xxx` 유지) 기본값으로 메인 브랜치 자동 병합·push 후 feature 브랜치를 삭제합니다(메인 브랜치 보호 시 자동 복구 후 브랜치 유지; PR 모드는 `--pr` 지정). |
 | `sa-spec instructions [stage] [--with-rules] [--json]` | 현재 워크스페이스 상태, 언어 지시문 및 단계별 내장 분석 규범을 출력합니다. |
 | `sa-spec rules [name\|all] [--list] [--json]` | 패키지에 내장된 보조 규칙 문서를 조회하거나 목록을 출력합니다. |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 프로젝트 언어 또는 `--lang`에 맞춰 현지화된 문서 및 PlantUML 템플릿을 조회합니다. |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 지정한 `.md` 또는 요구사항(`REQ-001`)을 PDF로 변환합니다(`--html`로 브라우저 없는 독립 HTML 출력 지원, 기본값은 로컬 `plantuml`만 사용). |
 | `sa-spec impact [--json]` | `project/`를 스캔해 요구사항 간 API / DB 영향 매트릭스와 중복 충돌 후보를 경량 출력합니다(`instructions analyze`에도 자동 포함). |
+| `sa-spec map [--focus <REQ-001\|table\|api>] [--puml] [--html] [--output <path>] [--json]` | 요구사항 간 **연관·리스크 마인드맵**을 생성합니다(1-hop 직접 영향, 2-hop 연쇄 폭발 반경, HIGH/MEDIUM/LOW 위험 등급, PlantUML `@startmindmap` 및 오프라인 대화형 HTML 지원; `new`/`revise`/`instructions analyze`에서 자동 점검). |
 | `sa-spec reindex` | `project/REQ-*`를 스캔하고 SRS 제목·요약을 추출해 `project/index.md`를 동적으로 재구축합니다. |
 | `sa-spec check [--strict] [--json] [--allow-multi-req]` | 필수 파일, 중복 번호, 문서 간 정합성, OpenAPI YAML 구조, 산출물 무결성을 검증합니다(`--json`으로 구조화된 수정 힌트 출력, `--strict`는 버전 불일치·구버전 `skills/`/`rules/`·다중 `REQ-*` 동시 수정도 실패 처리하며 `--allow-multi-req`로 허용 가능). |
 | `sa-spec hooks [install\|remove\|status] [--force]` | 커밋 전 `sa-spec check --strict`를 자동 실행하는 Git `pre-commit` hook을 설치·제거·조회합니다(기존 커스텀 hook 보호). |

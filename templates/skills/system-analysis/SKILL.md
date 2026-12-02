@@ -69,7 +69,7 @@ description: 用 init、propose、analyze、commit、pdf 五個指令流程整�
 
 ## analyze 衝突檢查
 
-執行 `spec:analyze` 時，先執行 `sa-spec instructions analyze`（或 `sa-spec impact`）取得「跨需求輕量影響索引」，過濾出 API Paths、DB Tables 重疊或領域相關的 `REQ-*` 目錄，再讀取以下檔案進行語意衝突檢查（避免無差別全量讀取）：
+執行 `spec:analyze` 時，先執行 `sa-spec instructions analyze`（或 `sa-spec impact`、`sa-spec map --focus <target>`）取得「跨需求輕量影響索引」與「關聯風險心智圖（含 1-hop 直接關聯與 2-hop 連鎖爆炸半徑）」，過濾出 API Paths、DB Tables、外鍵或領域相關的 `REQ-*` 目錄，再讀取以下檔案進行語意衝突與風險檢查（避免無差別全量讀取）：
 
 - `project/index.md`
 - `project/system-spec.md`

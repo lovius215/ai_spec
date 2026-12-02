@@ -43,6 +43,13 @@ const {
   removePreCommitHook
 } = require("./git");
 const { runDoctor, runCheck, isDraftSpecDir, isExistingDir, isExistingFile, isReqDirName, buildImpactIndex } = require("./validator");
+const {
+  buildRiskMap,
+  queryFocusBlastRadius,
+  formatTerminalMap,
+  buildMindmapPlantUml,
+  buildInteractiveRiskMapHtml
+} = require("./map");
 const { runInstructions, runRules, runTemplatesList, getOption, getPositionalArgs } = require("./instructions");
 
 const cwd = process.cwd();
@@ -115,6 +122,9 @@ function main() {
         return;
       case "impact":
         runImpact(args.slice(1));
+        return;
+      case "map":
+        runMap(args.slice(1));
         return;
       case "version":
       case "--version":
@@ -402,6 +412,7 @@ function createReqTemplate(args, label = "new") {
 
     printResultList(label, results);
     console.log(`\n已建立草稿需求：${reqDir}（內部使用 {{REQ_ID}} 佔位符${noUi ? "，純後端無 UI 模式" : ""}）`);
+    printNewRequirementRiskHint(name, slug);
     console.log(`分析確認後，可使用 sa-spec finalize --name ${slug} 定號歸檔。`);
     return;
   }
@@ -427,6 +438,39 @@ function createReqTemplate(args, label = "new") {
   ];
 
   printResultList(label, results);
+  printNewRequirementRiskHint(name, slug);
+}
+
+function printNewRequirementRiskHint(name, slug) {
+  try {
+    const riskMap = buildRiskMap(cwd);
+    const existingReqs = riskMap.requirements.filter((r) => r.dir !== slug && !r.dir.endsWith(`-${slug}`));
+    if (existingReqs.length === 0) return;
+
+    const terms = Array.from(
+      new Set(
+        `${name} ${slug}`
+          .toLowerCase()
+          .split(/[^a-z0-9\u4e00-\u9fff]+/)
+          .filter((t) => t.length >= 2)
+      )
+    );
+    const related = existingReqs.filter((r) => {
+      const hay = `${r.dir} ${r.title} ${r.apis.join(" ")} ${r.tables.join(" ")}`.toLowerCase();
+      return terms.some((t) => hay.includes(t));
+    });
+
+    console.log("\n[關聯與風險預檢]");
+    if (related.length > 0) {
+      console.log(`- 偵測到可能相關的既有需求 (${related.length}): ${related.map((r) => `${r.dir} [${r.riskLevel}]`).join(", ")}`);
+    }
+    if (riskMap.sharedTables.length > 0 || riskMap.sharedApis.length > 0) {
+      const hotTables = riskMap.sharedTables.slice(0, 3).map((t) => `${t.table}(${t.dirs.length})`).join(", ");
+      const hotApis = riskMap.sharedApis.slice(0, 3).map((a) => `${a.endpoint}(${a.dirs.length})`).join(", ");
+      console.log(`- 專案核心共享熱點: ${[hotTables ? `DB[${hotTables}]` : "", hotApis ? `API[${hotApis}]` : ""].filter(Boolean).join(" | ")}`);
+    }
+    console.log(`- 起草完 API / DB 後，建議執行 sa-spec map --focus ${slug} 檢視完整爆炸半徑與風險。`);
+  } catch (_) {}
 }
 
 function parseReqIdNum(name) {
@@ -591,7 +635,15 @@ function reviseReq(args = []) {
 
   printResultList("revise", results);
   console.log(`\n已開啟既有需求修訂：project/${reqDirName}（保留編號 ${reqId}，分支 ${targetBranch}）`);
-  console.log(`修訂確認後，請執行 sa-spec finalize --name ${reqId} 合併回主分支並自動清理分支。`);
+  try {
+    const riskMap = buildRiskMap(cwd);
+    const blast = queryFocusBlastRadius(riskMap, reqDirName);
+    if (blast) {
+      console.log("\n[修訂關聯與風險檢查]");
+      console.log(formatTerminalMap(riskMap, blast));
+    }
+  } catch (_) {}
+  console.log(`\n修訂確認後，請執行 sa-spec finalize --name ${reqId} 合併回主分支並自動清理分支。`);
 }
 
 function finalizeReq(args) {
@@ -760,6 +812,11 @@ function finalizeReq(args) {
   }
 
   reindexProject();
+  const mindmapPumlAbs = path.join(cwd, "project", "mindmap.puml");
+  if (isExistingFile(mindmapPumlAbs)) {
+    fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
+    console.log("已同步更新關聯與風險心智圖: project/mindmap.puml");
+  }
   console.log(`\n 需求已成功定號歸檔為: ${nextId} (${finalDirName})`);
 
   const finalRel = path.posix.join("project", finalDirName);
@@ -768,6 +825,9 @@ function finalizeReq(args) {
     const pathsToAdd = [finalRel, "project/index.md"];
     if (isExistingFile(path.join(cwd, "project", "system-spec.md"))) {
       pathsToAdd.push("project/system-spec.md");
+    }
+    if (isExistingFile(mindmapPumlAbs)) {
+      pathsToAdd.push("project/mindmap.puml");
     }
     spawnSync("git", ["add", "-A", "--", ...pathsToAdd], { cwd, encoding: "utf8" });
     if (oldRel) {
@@ -854,9 +914,14 @@ function finalizeReq(args) {
                   .map((s) => s.trim())
                   .filter(Boolean)
               : [];
-          if (conflictedFiles.length === 1 && conflictedFiles[0] === "project/index.md") {
+          const derivedFiles = new Set(["project/index.md", "project/mindmap.puml"]);
+          if (conflictedFiles.length > 0 && conflictedFiles.every((f) => derivedFiles.has(f))) {
             reindexProject();
             spawnSync("git", ["add", "project/index.md"], { cwd, encoding: "utf8" });
+            if (conflictedFiles.includes("project/mindmap.puml") || isExistingFile(mindmapPumlAbs)) {
+              fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
+              spawnSync("git", ["add", "project/mindmap.puml"], { cwd, encoding: "utf8" });
+            }
             const resolvedCommit = spawnSync("git", ["commit", "--no-edit"], { cwd, encoding: "utf8" });
             if (resolvedCommit.status === 0) {
               mergedCleanly = true;
@@ -868,17 +933,22 @@ function finalizeReq(args) {
         if (mergedCleanly) {
           console.log(
             autoResolvedIndex
-              ? `[Git] 已成功將 ${currentBranch} 合併至 ${mainBranch}（並自動重建 project/index.md 索引）！`
+              ? `[Git] 已成功將 ${currentBranch} 合併至 ${mainBranch}（並自動重建索引／心智圖）！`
               : `[Git] 已成功將 ${currentBranch} 合併至 ${mainBranch}！`
           );
           if (!autoResolvedIndex) {
             reindexProject();
-            const statusRes = spawnSync("git", ["status", "--porcelain", "project/index.md"], {
+            const derivedToCheck = ["project/index.md"];
+            if (isExistingFile(mindmapPumlAbs)) {
+              fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
+              derivedToCheck.push("project/mindmap.puml");
+            }
+            const statusRes = spawnSync("git", ["status", "--porcelain", ...derivedToCheck], {
               cwd,
               encoding: "utf8"
             });
             if (statusRes.stdout && statusRes.stdout.trim()) {
-              spawnSync("git", ["add", "project/index.md"], { cwd, encoding: "utf8" });
+              spawnSync("git", ["add", ...derivedToCheck], { cwd, encoding: "utf8" });
               const indexCommitRes = spawnSync("git", ["commit", "-m", `chore: update project/index.md for ${nextId}`], {
                 cwd,
                 encoding: "utf8"
@@ -1819,6 +1889,87 @@ function runImpact(args = []) {
   }
 }
 
+function runMap(args = []) {
+  const asJson = args.includes("--json");
+  const asPuml = args.includes("--puml");
+  const asHtml = args.includes("--html");
+  const toStdout = args.includes("--stdout");
+  const focusArg = getOption(args, "--focus");
+  const outputArg = getOption(args, "--output");
+
+  if (asPuml && asHtml && outputArg) {
+    fail("錯誤: --puml 與 --html 同時使用時不可指定單一 --output 路徑。");
+    return;
+  }
+
+  const riskMap = buildRiskMap(cwd);
+  let focusResult = null;
+  if (focusArg) {
+    focusResult = queryFocusBlastRadius(riskMap, focusArg);
+    if (!focusResult) {
+      fail(`找不到符合 "${focusArg}" 的需求、資料表或 API 端點。`);
+      return;
+    }
+  }
+
+  if (asJson) {
+    console.log(JSON.stringify(focusResult ? { focus: focusResult, summary: riskMap.summary } : riskMap, null, 2));
+    return;
+  }
+
+  if (asPuml || asHtml) {
+    const results = [];
+    if (asPuml) {
+      const pumlContent = buildMindmapPlantUml(riskMap);
+      if (toStdout) {
+        process.stdout.write(pumlContent);
+      } else {
+        const defaultRel = path.join("project", "mindmap.puml");
+        const targetAbs = path.resolve(cwd, outputArg && !asHtml ? outputArg : defaultRel);
+        if (fs.existsSync(targetAbs) && fs.statSync(targetAbs).isDirectory()) {
+          fail(`輸出路徑為目錄而非檔案: ${targetAbs}`);
+          return;
+        }
+        fs.mkdirSync(path.dirname(targetAbs), { recursive: true });
+        fs.writeFileSync(targetAbs, pumlContent, "utf8");
+        results.push({
+          action: "create",
+          target: path.relative(cwd, targetAbs),
+          message: "PlantUML 關聯與風險心智圖 (@startmindmap)"
+        });
+      }
+    }
+
+    if (asHtml) {
+      const htmlContent = buildInteractiveRiskMapHtml(riskMap);
+      if (toStdout && !asPuml) {
+        process.stdout.write(htmlContent);
+      } else {
+        const defaultRel = path.join("project", "risk-map.html");
+        const targetAbs = path.resolve(cwd, outputArg && !asPuml ? outputArg : defaultRel);
+        if (fs.existsSync(targetAbs) && fs.statSync(targetAbs).isDirectory()) {
+          fail(`輸出路徑為目錄而非檔案: ${targetAbs}`);
+          return;
+        }
+        fs.mkdirSync(path.dirname(targetAbs), { recursive: true });
+        fs.writeFileSync(targetAbs, htmlContent, "utf8");
+        results.push({
+          action: "create",
+          target: path.relative(cwd, targetAbs),
+          message: "互動式單檔 HTML 關聯與風險圖譜"
+        });
+      }
+    }
+
+    if (results.length > 0) {
+      printResultList("map", results);
+    }
+    return;
+  }
+
+  console.log(formatTerminalMap(riskMap, focusResult));
+}
+
 function showHelp() {
   console.log(`sa-spec
 
@@ -1834,6 +1985,7 @@ Usage:
   sa-spec pdf <file.md|REQ-001|name> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml | --no-uml-render]
   sa-spec pdf --all [--split] [--html] [--browser <path>] [--online-uml | --no-uml-render]
   sa-spec impact [--json]
+  sa-spec map [--focus <REQ-001|table|api>] [--puml] [--html] [--output <path>] [--json]
   sa-spec hooks [install|remove|status] [--force]
   sa-spec reindex
   sa-spec check [--strict] [--json] [--allow-multi-req]
