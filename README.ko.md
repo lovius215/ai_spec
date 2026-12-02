@@ -138,42 +138,7 @@ sa-spec --version
 
 팀 내 동시 병렬 개발 시 발생하는 "일련번호 충돌" 및 "Git 머지 컨플릭트"를 해결하기 위해 **Feature Branch 격리 + 지연 바인딩(Late-Binding ID)** 방식을 적용했습니다:
 
-```mermaid
-flowchart TD
-    Init["1. init (sci)<br/>언어 고정 + Git 초기화 + hooks 설치"] --> Choice{"신규 요구사항 or 기존 요구사항 수정?"}
-
-    Choice -- "신규 (scp)" --> New["sa-spec new --name &lt;slug&gt; --branch [--no-ui]<br/>feat/&lt;slug&gt; 전환 &amp; remote 자동 push<br/>project/&lt;slug&gt;/ ({{REQ_ID}}) 생성<br/>[연관·리스크 사전 점검] 자동 실행"]
-    Choice -- "기존 REQ 수정 (scp / revise)" --> Revise["sa-spec revise --id REQ-xxx<br/>최신 메인에서 feat/REQ-xxx-&lt;slug&gt; 분기 &amp; push<br/>상태를 확인 대기 로 초기화<br/>[1-hop/2-hop 폭발 반경 점검] 자동 실행"]
-
-    New --> Analyze
-    Revise --> Analyze
-
-    Analyze["2. analyze (sca)<br/>git fetch로 메인 기준선 동기화<br/>impactIndex + riskMap으로 관련 REQ-* 선별"] --> Conflict{"충돌 발견?"}
-
-    Conflict -- "있음" --> Stop["설계 산출물 생성 중단<br/>충돌 원인 + 최대 3개 확인 질문 제시"]
-    Stop -- "사용자 답변 후" --> Analyze
-
-    Conflict -- "없음" --> Draft["승인 대기 초안 생성<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec 제안 + 이중 체크리스트"]
-
-    Draft --> RiskGate{"리스크 임계값 검토<br/>(sa-spec map 판정)"}
-    RiskGate -- "LOW 리스크 / 독립" --> SelfReview["메인 대화에서 자체 검토<br/>(Subagent 미사용으로 토큰 절약)"]
-    RiskGate -- "HIGH 리스크 또는 연관 ≥ 3" --> SubReview["읽기 전용 Subagent 1개 실행<br/>연관 REQ-* 와 초안만 교차 검증"]
-
-    SelfReview --> Check
-    SubReview --> Check
-
-    Check["3. sa-spec check --strict<br/>필수 파일·단일 파일 단일 다이어그램·OpenAPI/YAML<br/>문서 간 정합성·승인 시 TBD 차단 검증<br/>(언제든 spm 으로 영향 재점검 가능)"]
-
-    Check --> Commit["4. commit (scc)<br/>사용자 승인 후 승인됨 으로 변경<br/>sa-spec finalize --name &lt;slug|REQ-xxx&gt; 실행"]
-
-    Commit --> Finalize["브랜치 선행 push &amp; remote fetch<br/>신규는 최신 REQ-xxx 채번 / 수정은 기존 REQ-xxx 유지<br/>index.md &amp; mindmap.puml 갱신"]
-
-    Finalize --> Merge{"기본 auto-merge<br/>(또는 --pr / 메인 브랜치 보호)"}
-    Merge -- "병합 &amp; push 성공" --> Clean["main/master 병합 &amp; push<br/>로컬·원격 feature 브랜치 자동 삭제"]
-    Merge -- "메인 보호 / 오프라인 / --pr" --> Keep["로컬 메인 안전 복구<br/>PR용 feature 브랜치 유지"]
-
-    Clean --> Next["5. 개발 인계 / 내보내기<br/>Coding Agent는 handoff.md 우선 읽기<br/>또는 sa-spec pdf / sa-spec map --html"]
-```
+![sa-spec 엔드투엔드 워크플로우 (한국어)](https://raw.githubusercontent.com/lovius215/ai_spec/master/docs/workflow.ko.svg)
 
 1. **초안 단계 번호 미선점**: `scp` 또는 `sa-spec new --branch` 명령으로 독립 브랜치를 생성하고(Git remote가 설정되어 있으면 자동으로 remote에 push) `project/cart/`와 `{{REQ_ID}}` 플레이스홀더를 사용합니다. 요구사항이 중도 폐기되어도 브랜치만 삭제하면 되며, 결번(고스트 번호)이 발생하지 않습니다.
 2. **사양 기준선 동기화**: `spec:analyze` 실행 전 master의 최신 상태를 동기화하여 다른 팀원이 머지한 API나 테이블과의 충돌 누락을 방지합니다.

@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 1090" width="920" height="1090">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK TC", sans-serif; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="920" height="1090" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="460" y="36" font-size="20" font-weight="800" fill="#0f172a" text-anchor="middle">sa-spec v0.2.14 — エンドツーエンド・ワークフロー</text>
+  <text x="460" y="58" font-size="12.5" fill="#475569" text-anchor="middle">CLI が構造検証と Git フローを保証し、AI Chat が意味解析・リスクレビュー・起草を担当</text>
+<rect x="160" y="78" width="600" height="74" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="176" y="102" font-size="14" font-weight="700" fill="#1e3a8a" text-anchor="start">1. init (sci) — プロジェクト初期化</text>
+<text x="176" y="124" font-size="12" fill="#334155">単一言語ロック + git init + pre-commit hooks 導入</text>
+<text x="176" y="143" font-size="12" fill="#334155">CLI: sa-spec init --lang &lt;code|...&gt;</text>
+<line x1="460" y1="152" x2="460" y2="174" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="335" y="174" width="250" height="24" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="460" y="190" font-size="11.5" font-weight="600" fill="#334155" text-anchor="middle">新規要件 or 既存要件の改訂？</text>
+<path d="M 335 186 L 240 186 L 240 212" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 585 186 L 680 186 L 680 212" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="214" width="405" height="96" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+<text x="56" y="238" font-size="14" font-weight="700" fill="#14532d" text-anchor="start">新規：propose (scp &lt;name&gt;)</text>
+<text x="56" y="260" font-size="12" fill="#334155">sa-spec new --name &lt;slug&gt; --branch [--no-ui]</text>
+<text x="56" y="279" font-size="12" fill="#334155">feat/&lt;slug&gt; へ切替 &amp; remote へ自動 push</text>
+<text x="56" y="298" font-size="12" fill="#334155">project/&lt;slug&gt;/ ({{REQ_ID}}) 作成 + 関連・リスク事前点検</text>
+<rect x="475" y="214" width="405" height="96" rx="10" fill="#ecfeff" stroke="#06b6d4" stroke-width="1.5"/>
+<text x="491" y="238" font-size="14" font-weight="700" fill="#164e63" text-anchor="start">改訂：propose (scp REQ-xxx)</text>
+<text x="491" y="260" font-size="12" fill="#334155">sa-spec revise --id REQ-xxx</text>
+<text x="491" y="279" font-size="12" fill="#334155">最新主ブランチから feat/REQ-xxx-&lt;slug&gt; 作成 &amp; push</text>
+<text x="491" y="298" font-size="12" fill="#334155">確認待ちへ戻す + 1-hop/2-hop 影響範囲自動チェック</text>
+<path d="M 240 310 L 240 328 L 460 328 L 460 342" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 680 310 L 680 328 L 460 328" fill="none" stroke="#64748b" stroke-width="1.8"/>
+<rect x="110" y="344" width="700" height="74" rx="10" fill="#fefce8" stroke="#eab308" stroke-width="1.5"/>
+<text x="126" y="368" font-size="14" font-weight="700" fill="#713f12" text-anchor="start">2. analyze (sca) — 影響範囲フィルタ＆競合検査</text>
+<text x="126" y="390" font-size="12" fill="#334155">git fetch で主ブランチ基準線を同期（いつでも spm で再点検可）</text>
+<text x="126" y="409" font-size="12" fill="#334155">impactIndex + riskMap で関連 REQ-* を抽出し意味的競合を検査</text>
+<path d="M 310 418 L 310 432 L 240 432 L 240 444" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 610 418 L 610 432 L 680 432 L 680 444" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="446" width="405" height="96" rx="10" fill="#fef2f2" stroke="#ef4444" stroke-width="1.5"/>
+<text x="56" y="470" font-size="14" font-weight="700" fill="#7f1d1d" text-anchor="start">競合あり（生成停止）</text>
+<text x="56" y="492" font-size="12" fill="#334155">競合 REQ-* と影響範囲を一覧表示</text>
+<text x="56" y="511" font-size="12" fill="#334155">確認質問を最大 3 つ提示</text>
+<text x="56" y="530" font-size="12" fill="#334155">ユーザー回答後 → analyze (sca) へ戻る</text>
+<rect x="475" y="446" width="405" height="96" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+<text x="491" y="470" font-size="14" font-weight="700" fill="#14532d" text-anchor="start">競合なし → 承認待ちドラフト生成</text>
+<text x="491" y="492" font-size="12" fill="#334155">srs.md / uml/* (1ファイル1図) / openapi.yaml</text>
+<text x="491" y="511" font-size="12" fill="#334155">db-schema.md / handoff.md / history.md</text>
+<text x="491" y="530" font-size="12" fill="#334155">+ system-spec 提案 + 二重チェックリスト</text>
+<path d="M 40 494 L 18 494 L 18 381 L 108 381" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<line x1="680" y1="542" x2="680" y2="566" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="320" y="566" width="280" height="24" rx="12" fill="#faf5ff" stroke="#c084fc" stroke-width="1"/>
+<text x="460" y="582" font-size="11.5" font-weight="600" fill="#581c87" text-anchor="middle">リスク閾値レビュー（sa-spec map 判定）</text>
+<path d="M 320 578 L 240 578 L 240 604" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 600 578 L 680 578 L 680 604" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="606" width="405" height="76" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="56" y="630" font-size="14" font-weight="700" fill="#1e293b" text-anchor="start">LOW リスク / 独立 → メイン会話で自己レビュー</text>
+<text x="56" y="652" font-size="12" fill="#334155">Subagent を使わず Token を節約</text>
+<text x="56" y="671" font-size="12" fill="#334155">メイン会話でファイル間整合性と業務ルールを検証</text>
+<rect x="475" y="606" width="405" height="76" rx="10" fill="#faf5ff" stroke="#a855f7" stroke-width="1.5"/>
+<text x="491" y="630" font-size="14" font-weight="700" fill="#581c87" text-anchor="start">HIGH リスク または 関連 ≥ 3 → 読取専用 Subagent x1</text>
+<text x="491" y="652" font-size="12" fill="#334155">関連 REQ-* とドラフトのみを読み批判的レビュー</text>
+<text x="491" y="671" font-size="12" fill="#334155">無関係な仕様を除外し品質と Token コストを両立</text>
+<path d="M 240 682 L 240 698 L 460 698 L 460 712" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 680 682 L 680 698 L 460 698" fill="none" stroke="#64748b" stroke-width="1.8"/>
+<rect x="110" y="714" width="700" height="74" rx="10" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="126" y="738" font-size="14" font-weight="700" fill="#312e81" text-anchor="start">3. sa-spec check --strict — 確定的品質ゲート</text>
+<text x="126" y="760" font-size="12" fill="#334155">成果物・1ファイル1図・OpenAPI/YAML 構文・UI/状態/API 契約整合性を検証</text>
+<text x="126" y="779" font-size="12" fill="#334155">承認済みで TBD / {{REQ_ID}} 残存を遮断；複数 REQ 変更ロック検証</text>
+<line x1="460" y1="788" x2="460" y2="810" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="80" y="812" width="760" height="74" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="96" y="836" font-size="14" font-weight="700" fill="#1e3a8a" text-anchor="start">4. commit (scc) — 遅延採番＆自動マージ</text>
+<text x="96" y="858" font-size="12" fill="#334155">ユーザー承認後に「承認済み」へ更新 → sa-spec finalize --name &lt;slug|REQ-xxx&gt;</text>
+<text x="96" y="877" font-size="12" fill="#334155">先に push &amp; remote fetch → 新規は最新 REQ-xxx 採番 / 改訂は元番号維持 → index.md &amp; mindmap.puml 更新</text>
+<path d="M 310 886 L 310 900 L 240 900 L 240 912" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 610 886 L 610 900 L 680 900 L 680 912" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="914" width="405" height="74" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="56" y="938" font-size="14" font-weight="700" fill="#14532d" text-anchor="start">既定 auto-merge 成功</text>
+<text x="56" y="960" font-size="12" fill="#334155">main/master へマージ &amp; push</text>
+<text x="56" y="979" font-size="12" fill="#334155">ローカル・リモート feature ブランチ自動削除</text>
+<rect x="475" y="914" width="405" height="74" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+<text x="491" y="938" font-size="14" font-weight="700" fill="#7c2d12" text-anchor="start">--pr / 主ブランチ保護 / オフライン</text>
+<text x="491" y="960" font-size="12" fill="#334155">ローカル主ブランチを安全に復元</text>
+<text x="491" y="979" font-size="12" fill="#334155">PR レビュー用に feature ブランチを保持</text>
+<path d="M 240 988 L 240 1000 L 460 1000 L 460 1008" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 680 988 L 680 1000 L 460 1000" fill="none" stroke="#64748b" stroke-width="1.8"/>
+<rect x="80" y="1010" width="760" height="66" rx="10" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/>
+<text x="96" y="1034" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">5. 開発引き継ぎ＆出力（Handoff / Export）</text>
+<text x="96" y="1056" font-size="12" fill="#334155">Coding Agent は handoff.md を最初に参照して制約・入口を把握</text>
+<text x="96" y="1075" font-size="12" fill="#334155">出力：spec:pdf (spd) で PDF 出力 ｜ spec:map (spm) で影響マップ確認</text>
+</svg>

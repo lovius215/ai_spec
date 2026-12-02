@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 1090" width="920" height="1090">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK TC", sans-serif; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="920" height="1090" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="460" y="36" font-size="20" font-weight="800" fill="#0f172a" text-anchor="middle">sa-spec v0.2.14 — 엔드투엔드 워크플로우</text>
+  <text x="460" y="58" font-size="12.5" fill="#475569" text-anchor="middle">CLI는 결정적 구조 검증과 Git 흐름을 보장하고, AI Chat은 의미 분석·리스크 검토·초안 작성을 담당</text>
+<rect x="160" y="78" width="600" height="74" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="176" y="102" font-size="14" font-weight="700" fill="#1e3a8a" text-anchor="start">1. init (sci) — 프로젝트 초기화</text>
+<text x="176" y="124" font-size="12" fill="#334155">단일 언어 고정 + git init + pre-commit hooks 설치</text>
+<text x="176" y="143" font-size="12" fill="#334155">CLI: sa-spec init --lang &lt;code|...&gt;</text>
+<line x1="460" y1="152" x2="460" y2="174" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="335" y="174" width="250" height="24" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="460" y="190" font-size="11.5" font-weight="600" fill="#334155" text-anchor="middle">신규 요구사항 or 기존 요구사항 수정?</text>
+<path d="M 335 186 L 240 186 L 240 212" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 585 186 L 680 186 L 680 212" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="214" width="405" height="96" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+<text x="56" y="238" font-size="14" font-weight="700" fill="#14532d" text-anchor="start">신규: propose (scp &lt;name&gt;)</text>
+<text x="56" y="260" font-size="12" fill="#334155">sa-spec new --name &lt;slug&gt; --branch [--no-ui]</text>
+<text x="56" y="279" font-size="12" fill="#334155">feat/&lt;slug&gt; 전환 및 remote 자동 push</text>
+<text x="56" y="298" font-size="12" fill="#334155">project/&lt;slug&gt;/ ({{REQ_ID}}) 생성 + 연관·리스크 사전 점검</text>
+<rect x="475" y="214" width="405" height="96" rx="10" fill="#ecfeff" stroke="#06b6d4" stroke-width="1.5"/>
+<text x="491" y="238" font-size="14" font-weight="700" fill="#164e63" text-anchor="start">수정: propose (scp REQ-xxx)</text>
+<text x="491" y="260" font-size="12" fill="#334155">sa-spec revise --id REQ-xxx</text>
+<text x="491" y="279" font-size="12" fill="#334155">최신 메인에서 feat/REQ-xxx-&lt;slug&gt; 분기 및 push</text>
+<text x="491" y="298" font-size="12" fill="#334155">확인 대기로 초기화 + 1-hop/2-hop 폭발 반경 자동 점검</text>
+<path d="M 240 310 L 240 328 L 460 328 L 460 342" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 680 310 L 680 328 L 460 328" fill="none" stroke="#64748b" stroke-width="1.8"/>
+<rect x="110" y="344" width="700" height="74" rx="10" fill="#fefce8" stroke="#eab308" stroke-width="1.5"/>
+<text x="126" y="368" font-size="14" font-weight="700" fill="#713f12" text-anchor="start">2. analyze (sca) — 영향 범위 필터링 및 충돌 검사</text>
+<text x="126" y="390" font-size="12" fill="#334155">git fetch로 메인 기준선 동기화 (언제든 spm 으로 재점검 가능)</text>
+<text x="126" y="409" font-size="12" fill="#334155">impactIndex + riskMap으로 연관 REQ-* 선별 후 의미적 충돌 검사</text>
+<path d="M 310 418 L 310 432 L 240 432 L 240 444" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 610 418 L 610 432 L 680 432 L 680 444" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="446" width="405" height="96" rx="10" fill="#fef2f2" stroke="#ef4444" stroke-width="1.5"/>
+<text x="56" y="470" font-size="14" font-weight="700" fill="#7f1d1d" text-anchor="start">충돌 발견 (산출물 생성 중단)</text>
+<text x="56" y="492" font-size="12" fill="#334155">충돌 REQ-* 및 영향 범위 표시</text>
+<text x="56" y="511" font-size="12" fill="#334155">최대 3개 확인 질문 제시</text>
+<text x="56" y="530" font-size="12" fill="#334155">사용자 답변 후 → analyze (sca)로 복귀</text>
+<rect x="475" y="446" width="405" height="96" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+<text x="491" y="470" font-size="14" font-weight="700" fill="#14532d" text-anchor="start">충돌 없음 → 승인 대기 초안 생성</text>
+<text x="491" y="492" font-size="12" fill="#334155">srs.md / uml/* (1파일 1다이어그램) / openapi.yaml</text>
+<text x="491" y="511" font-size="12" fill="#334155">db-schema.md / handoff.md / history.md</text>
+<text x="491" y="530" font-size="12" fill="#334155">+ system-spec 제안 + 이중 체크리스트</text>
+<path d="M 40 494 L 18 494 L 18 381 L 108 381" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<line x1="680" y1="542" x2="680" y2="566" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="320" y="566" width="280" height="24" rx="12" fill="#faf5ff" stroke="#c084fc" stroke-width="1"/>
+<text x="460" y="582" font-size="11.5" font-weight="600" fill="#581c87" text-anchor="middle">리스크 임계값 검토 (sa-spec map 판정)</text>
+<path d="M 320 578 L 240 578 L 240 604" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 600 578 L 680 578 L 680 604" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="606" width="405" height="76" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="56" y="630" font-size="14" font-weight="700" fill="#1e293b" text-anchor="start">LOW 리스크 / 독립 → 메인 대화 자체 검토</text>
+<text x="56" y="652" font-size="12" fill="#334155">Subagent 미사용으로 토큰 절약</text>
+<text x="56" y="671" font-size="12" fill="#334155">메인 대화에서 파일 간 계약 및 비즈니스 규칙 검증</text>
+<rect x="475" y="606" width="405" height="76" rx="10" fill="#faf5ff" stroke="#a855f7" stroke-width="1.5"/>
+<text x="491" y="630" font-size="14" font-weight="700" fill="#581c87" text-anchor="start">HIGH 리스크 또는 연관 ≥ 3 → 읽기 전용 Subagent 1개</text>
+<text x="491" y="652" font-size="12" fill="#334155">연관 REQ-* 와 초안만 읽어 교차 검증 수행</text>
+<text x="491" y="671" font-size="12" fill="#334155">무관한 스펙을 제외해 품질과 토큰 비용 균형</text>
+<path d="M 240 682 L 240 698 L 460 698 L 460 712" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 680 682 L 680 698 L 460 698" fill="none" stroke="#64748b" stroke-width="1.8"/>
+<rect x="110" y="714" width="700" height="74" rx="10" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="126" y="738" font-size="14" font-weight="700" fill="#312e81" text-anchor="start">3. sa-spec check --strict — 결정적 품질 게이트</text>
+<text x="126" y="760" font-size="12" fill="#334155">필수 파일·1파일 1다이어그램·OpenAPI/YAML 구문·UI/상태/API 계약 정합성 검증</text>
+<text x="126" y="779" font-size="12" fill="#334155">승인 시 TBD / {{REQ_ID}} 플레이스홀더 차단; 다중 REQ 범위 잠금 검증</text>
+<line x1="460" y1="788" x2="460" y2="810" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="80" y="812" width="760" height="74" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="96" y="836" font-size="14" font-weight="700" fill="#1e3a8a" text-anchor="start">4. commit (scc) — 지연 채번 및 자동 병합</text>
+<text x="96" y="858" font-size="12" fill="#334155">사용자 승인 후 &quot;승인됨&quot; 표시 → sa-spec finalize --name &lt;slug|REQ-xxx&gt;</text>
+<text x="96" y="877" font-size="12" fill="#334155">브랜치 선행 push &amp; remote fetch → 신규는 최신 REQ-xxx / 수정은 기존 번호 유지 → index.md &amp; mindmap.puml 갱신</text>
+<path d="M 310 886 L 310 900 L 240 900 L 240 912" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 610 886 L 610 900 L 680 900 L 680 912" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<rect x="40" y="914" width="405" height="74" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="56" y="938" font-size="14" font-weight="700" fill="#14532d" text-anchor="start">기본 auto-merge 성공</text>
+<text x="56" y="960" font-size="12" fill="#334155">main/master 병합 및 push</text>
+<text x="56" y="979" font-size="12" fill="#334155">로컬·원격 feature 브랜치 자동 삭제</text>
+<rect x="475" y="914" width="405" height="74" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+<text x="491" y="938" font-size="14" font-weight="700" fill="#7c2d12" text-anchor="start">--pr / 메인 보호 / 오프라인</text>
+<text x="491" y="960" font-size="12" fill="#334155">로컬 메인 안전 복구</text>
+<text x="491" y="979" font-size="12" fill="#334155">PR 검토용 feature 브랜치 유지</text>
+<path d="M 240 988 L 240 1000 L 460 1000 L 460 1008" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M 680 988 L 680 1000 L 460 1000" fill="none" stroke="#64748b" stroke-width="1.8"/>
+<rect x="80" y="1010" width="760" height="66" rx="10" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/>
+<text x="96" y="1034" font-size="14" font-weight="700" fill="#0f172a" text-anchor="start">5. 개발 인계 및 내보내기 (Handoff / Export)</text>
+<text x="96" y="1056" font-size="12" fill="#334155">Coding Agent는 handoff.md를 최우선으로 읽어 진입점 및 제약 파악</text>
+<text x="96" y="1075" font-size="12" fill="#334155">내보내기: spec:pdf (spd) PDF 생성 | spec:map (spm) 영향 그래프 확인</text>
+</svg>

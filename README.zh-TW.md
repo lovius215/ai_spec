@@ -429,42 +429,7 @@ docs(REQ-001): 番茄時鐘 - 新增專注與休息計時需求
 
 `sa-spec v0.2.0` 引進 **「Feature Branch 隔離 + 延遲綁定序號（Late-Binding ID）」** 完整解決方案：
 
-```mermaid
-flowchart TD
-    Init["1. init (sci)<br/>鎖定語言 + 初始化 Git + 裝 hooks"] --> Choice{"新需求 or 修改舊需求?"}
-
-    Choice -- "新需求 (scp)" --> New["sa-spec new --name &lt;slug&gt; --branch [--no-ui]<br/>切到 feat/&lt;slug&gt;、自動推 remote<br/>建立 project/&lt;slug&gt;/ ({{REQ_ID}})<br/>自動跑 [關聯與風險預檢]"]
-    Choice -- "修改既有 REQ (scp / revise)" --> Revise["sa-spec revise --id REQ-xxx<br/>從最新主分支切 feat/REQ-xxx-&lt;slug&gt;、推 remote<br/>狀態重設回 待確認<br/>自動跑 [修訂關聯與風險檢查 (1-hop/2-hop)]"]
-
-    New --> Analyze
-    Revise --> Analyze
-
-    Analyze["2. analyze (sca)<br/>git fetch 同步主分支<br/>跑 impactIndex + riskMap 過濾相關 REQ-*"] --> Conflict{"發現衝突?"}
-
-    Conflict -- "有衝突" --> Stop["停止產出設計文件<br/>列衝突原因 + 最多 3 個釐清問題"]
-    Stop -- "使用者回答後" --> Analyze
-
-    Conflict -- "無衝突" --> Draft["產出待確認規格草稿<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec 更新建議 + 雙重 Checklists"]
-
-    Draft --> RiskGate{"風險門檻審查<br/>(依 sa-spec map 判定)"}
-    RiskGate -- "LOW 風險 / 獨立需求" --> SelfReview["主對話直接自審<br/>(不派 Subagent 節省 Token)"]
-    RiskGate -- "HIGH 風險 或 關聯 ≥ 3" --> SubReview["派 1 唯讀審查 Subagent<br/>僅讀相關 REQ-* 與草稿做反方挑錯"]
-
-    SelfReview --> Check
-    SubReview --> Check
-
-    Check["3. sa-spec check --strict<br/>驗證檔案齊全、單檔單圖、OpenAPI/YAML<br/>跨檔契約一致、已審核無待補充<br/>(可隨時呼叫 spm 重檢風險)"]
-
-    Check --> Commit["4. commit (scc)<br/>使用者確認並改狀態為 已審核<br/>執行 sa-spec finalize --name &lt;slug|REQ-xxx&gt;"]
-
-    Commit --> Finalize["先推分支 &amp; fetch 遠端<br/>新需求領最新 REQ-xxx / 舊需求保留原 REQ-xxx<br/>更新 index.md &amp; mindmap.puml"]
-
-    Finalize --> Merge{"預設 auto-merge<br/>(或 --pr / 主分支受保護)"}
-    Merge -- "正常合併推送成功" --> Clean["切回 main/master 合併 &amp; push<br/>自動刪除本機與遠端 feature 分支"]
-    Merge -- "遠端主分支受保護 / 離線 / --pr" --> Keep["自動退回主分支狀態<br/>保留 feature 分支改走 PR"]
-
-    Clean --> Next["5. 交付開發 / 匯出<br/>給 Coding Agent 讀 handoff.md<br/>或 sa-spec pdf / sa-spec map --html"]
-```
+![sa-spec 完整端到端工作流程圖（繁體中文）](https://raw.githubusercontent.com/lovius215/ai_spec/master/docs/workflow.zh-TW.svg)
 
 ### 多人協作四步流程
 

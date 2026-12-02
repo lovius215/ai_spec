@@ -138,42 +138,7 @@ sa-spec --version
 
 複数人での並行開発時に発生する「要件番号の競合」や「Git マージコンフリクト」を防ぐため、**Feature Branch 隔離 + 遅延バインディング（Late-Binding ID）** を採用しています：
 
-```mermaid
-flowchart TD
-    Init["1. init (sci)<br/>言語ロック + Git 初期化 + hooks 導入"] --> Choice{"新規要件 or 既存要件の改訂?"}
-
-    Choice -- "新規要件 (scp)" --> New["sa-spec new --name &lt;slug&gt; --branch [--no-ui]<br/>feat/&lt;slug&gt; へ切替 &amp; remote へ自動 push<br/>project/&lt;slug&gt;/ ({{REQ_ID}}) を作成<br/>[関連・リスク事前チェック] を自動実行"]
-    Choice -- "既存 REQ 改訂 (scp / revise)" --> Revise["sa-spec revise --id REQ-xxx<br/>最新主ブランチから feat/REQ-xxx-&lt;slug&gt; 作成・push<br/>ステータスを 確認待ち へ戻す<br/>[1-hop/2-hop 影響範囲チェック] を自動実行"]
-
-    New --> Analyze
-    Revise --> Analyze
-
-    Analyze["2. analyze (sca)<br/>git fetch で主ブランチ同期<br/>impactIndex + riskMap で関連 REQ-* を抽出"] --> Conflict{"競合あり?"}
-
-    Conflict -- "あり" --> Stop["成果物生成を即停止<br/>競合理由 + 最大 3 つの確認質問を提示"]
-    Stop -- "ユーザー回答後" --> Analyze
-
-    Conflict -- "なし" --> Draft["承認待ちドラフトを生成<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec 提案 + 二重チェックリスト"]
-
-    Draft --> RiskGate{"リスク閾値レビュー<br/>(sa-spec map 判定)"}
-    RiskGate -- "LOW リスク / 独立" --> SelfReview["メイン会話で自己レビュー<br/>(Subagent を使わず Token 節約)"]
-    RiskGate -- "HIGH リスク または 関連 ≥ 3" --> SubReview["読み取り専用 Subagent を 1 つ起動<br/>関連 REQ-* とドラフトのみ批判的検証"]
-
-    SelfReview --> Check
-    SubReview --> Check
-
-    Check["3. sa-spec check --strict<br/>必須ファイル・1ファイル1図・OpenAPI/YAML<br/>ドキュメント整合性・承認済みの未定遮断を検証<br/>(いつでも spm で影響再点検可)"]
-
-    Check --> Commit["4. commit (scc)<br/>ユーザー承認後に 承認済み へ更新<br/>sa-spec finalize --name &lt;slug|REQ-xxx&gt; 実行"]
-
-    Commit --> Finalize["先に push &amp; remote fetch<br/>新規は最新 REQ-xxx 採番 / 改訂は元の REQ-xxx 維持<br/>index.md &amp; mindmap.puml を更新"]
-
-    Finalize --> Merge{"既定 auto-merge<br/>(または --pr / 主ブランチ保護)"}
-    Merge -- "マージ &amp; push 成功" --> Clean["main/master へマージ &amp; push<br/>ローカル・リモート feature ブランチを自動削除"]
-    Merge -- "主ブランチ保護 / オフライン / --pr" --> Keep["ローカル主ブランチを安全に復元<br/>PR 用に feature ブランチを保持"]
-
-    Clean --> Next["5. 開発引き継ぎ / 出力<br/>Coding Agent は handoff.md を先に参照<br/>または sa-spec pdf / sa-spec map --html"]
-```
+![sa-spec エンドツーエンド・ワークフロー（日本語）](https://raw.githubusercontent.com/lovius215/ai_spec/master/docs/workflow.ja.svg)
 
 1. **ドラフト時は番号を奪い合わない**: `scp` または `sa-spec new --branch` でブランチを切り（Git remote が設定されていれば自動的に remote へ push）、`project/cart/` と `{{REQ_ID}}` を使って作業します。途中で要件を破棄する場合も、ブランチを削除するだけで済み、欠番（ゴーストID）を残しません。
 2. **基線同期で競合見落としを防止**: `spec:analyze` の実行前に master の最新状態を取得し、他メンバーがマージした最新の API やテーブル変更を反映して競合チェックを行います。

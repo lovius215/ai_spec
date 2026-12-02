@@ -33,6 +33,7 @@
     "readme.md",
     "README*.md",
     "CHANGELOG.md",
+    "docs/",
     "examples/"
   ],
   "scripts": {

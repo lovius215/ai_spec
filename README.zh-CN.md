@@ -138,42 +138,7 @@ sa-spec --version
 
 为解决团队多人并行开发时“序号争抢”与“Git 合并冲突”的痛点，`sa-spec` 采用 **Feature Branch 隔离 + 延迟定号机制（Late-Binding ID）**：
 
-```mermaid
-flowchart TD
-    Init["1. init (sci)<br/>锁定语言 + 初始化 Git + 安装 hooks"] --> Choice{"新需求 or 修改旧需求?"}
-
-    Choice -- "新需求 (scp)" --> New["sa-spec new --name &lt;slug&gt; --branch [--no-ui]<br/>切到 feat/&lt;slug&gt;、自动推 remote<br/>创建 project/&lt;slug&gt;/ ({{REQ_ID}})<br/>自动运行 [关联与风险预检]"]
-    Choice -- "修改既有 REQ (scp / revise)" --> Revise["sa-spec revise --id REQ-xxx<br/>从最新主分支切 feat/REQ-xxx-&lt;slug&gt;、推 remote<br/>状态重置为 待确认<br/>自动运行 [修订关联与风险检查 (1-hop/2-hop)]"]
-
-    New --> Analyze
-    Revise --> Analyze
-
-    Analyze["2. analyze (sca)<br/>git fetch 同步主分支<br/>运行 impactIndex + riskMap 过滤相关 REQ-*"] --> Conflict{"发现冲突?"}
-
-    Conflict -- "有冲突" --> Stop["停止产出设计文档<br/>列冲突原因 + 最多 3 个待澄清问题"]
-    Stop -- "用户回答后" --> Analyze
-
-    Conflict -- "无冲突" --> Draft["产出待确认规格草稿<br/>srs / uml/* / openapi / db-schema / handoff / history<br/>+ system-spec 更新建议 + 双重 Checklists"]
-
-    Draft --> RiskGate{"风险门槛审查<br/>(按 sa-spec map 判定)"}
-    RiskGate -- "LOW 风险 / 独立需求" --> SelfReview["主对话直接自审<br/>(不派 Subagent 节省 Token)"]
-    RiskGate -- "HIGH 风险 或 关联 ≥ 3" --> SubReview["派 1 只读审查 Subagent<br/>仅读相关 REQ-* 与草稿做反方挑错"]
-
-    SelfReview --> Check
-    SubReview --> Check
-
-    Check["3. sa-spec check --strict<br/>校验文件齐全、单文件单图、OpenAPI/YAML<br/>跨文件契约一致、已审核无待补充<br/>(可随时调用 spm 重检风险)"]
-
-    Check --> Commit["4. commit (scc)<br/>用户确认并改状态为 已审核<br/>执行 sa-spec finalize --name &lt;slug|REQ-xxx&gt;"]
-
-    Commit --> Finalize["先推分支 &amp; fetch 远端<br/>新需求领最新 REQ-xxx / 旧需求保留原 REQ-xxx<br/>更新 index.md &amp; mindmap.puml"]
-
-    Finalize --> Merge{"默认 auto-merge<br/>(或 --pr / 主分支受保护)"}
-    Merge -- "正常合并推送成功" --> Clean["切回 main/master 合并 &amp; push<br/>自动删除本地与远端 feature 分支"]
-    Merge -- "远端主分支受保护 / 离线 / --pr" --> Keep["自动退回主分支状态<br/>保留 feature 分支改走 PR"]
-
-    Clean --> Next["5. 交付开发 / 导出<br/>给 Coding Agent 读 handoff.md<br/>或 sa-spec pdf / sa-spec map --html"]
-```
+![sa-spec 完整端到端工作流程图（简体中文）](https://raw.githubusercontent.com/lovius215/ai_spec/master/docs/workflow.zh-CN.svg)
 
 1. **草稿不抢号（自动推分支）**：在分支开发时使用 `scp` 或 `sa-spec new --branch`，建立 `feat/cart`（若配置了 Git remote 则自动推送分支至远端）以及 `project/cart/` 与 `{{REQ_ID}}` 占位符。多人同时提出需求互不冲突。如果需求放弃，直接删除分支，**绝不遗留幽灵跳号**。
 2. **基线同步防漏检**：执行 `spec:analyze` 前先确认同步远端 master 规格，确保以全系统最新状态进行冲突检查。
