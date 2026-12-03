@@ -1,5 +1,11 @@
 # Changelog (`@loviusc/sa-spec`)
 
+### v0.2.15
+- **雙向關聯對照表 (`refs.md`)、`master-schema.md`、客製規則與 `@loviusc/sa-qa` 串接說明**：
+  - **自動維護關聯對照表與 DB 快照**：自動生成 `project/refs.md` 與 `project/_deprecated/refs.md`（Table / API ↔ 需求雙向對照），並彙整 `project/master-schema.md`（As-Is DB Schema 欄位快照），強化 API 路徑參數正規化與敏感領域去噪。
+  - **專案級客製規則擴充 (`.sa-spec/rules/*.md`)**：支援團隊自訂或擴充內建規則，不受 `sa-spec upgrade` 清除。
+  - **全語系 README 補齊下游 `@loviusc/sa-qa` 說明**：於全部語系 README 與 `templates/readme.md` 補充姊妹套件 [`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) 的上下游串接關係。
+
 ### v0.2.14
 - **關聯與風險心智圖 (`sa-spec map`) 與全 5 語系文件同步**：
   - **新增 `sa-spec map` 指令**：自動萃取 API、DB Tables、外鍵（`REFERENCES` / `FK ->`）、跨需求 `REQ-xxx` 引用、角色與外部整合，計算 **1-hop 直接影響、2-hop 連鎖爆炸半徑**與可解釋的紅／黃／綠（`HIGH` / `MEDIUM` / `LOW`）風險評級。

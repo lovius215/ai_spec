@@ -797,6 +797,10 @@ sa-qa init --spec-dir ../my-spec
 
 ## 更新紀錄
 
+### v0.2.15
+- **雙向關聯表 (`refs.md`)、`master-schema.md`、`.sa-spec/rules` 與 `@loviusc/sa-qa` 串接文件**：
+  - 自動生成 `project/refs.md`、`project/_deprecated/refs.md` 與 `project/master-schema.md` 快照，支援 `.sa-spec/rules/*.md` 專案客製規則擴充，並於全語系 README 加入下游 QA 姊妹套件 `@loviusc/sa-qa` 說明。
+
 ### v0.2.14
 - **關聯與風險心智圖 (`sa-spec map`) 與全語系文件同步**：
   - 新增 `sa-spec map [--focus <REQ-001|table|api>] [--puml] [--html] [--json]`，自動計算 1-hop 直接影響、2-hop 連鎖爆炸半徑與紅／黃／綠風險評級，並於 `new`、`revise`、`instructions analyze` 自動檢查、`finalize` 同步更新 `project/mindmap.puml`；同步補齊 5 語系 `README*.md`。
