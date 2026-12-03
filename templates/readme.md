@@ -15,3 +15,12 @@
 - `sa-spec check`：檢查專案結構、規範版本、需求交付物完整性與重複序號
 - `sa-spec map [--focus <target>] [--puml] [--html]`：檢視全專案關聯與 1-hop / 2-hop 風險心智圖
 - `sa-spec pdf <REQ-001|file.md>`：匯出規格書 PDF
+
+## 下游 QA 測試串接（`@loviusc/sa-qa`）
+
+本專案產出的 `project/` 規格（`index.md`、`system-spec.md`、`REQ-*`、`refs.md`、`_deprecated/`）可直接搭配姊妹套件 [`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) 進行 QA 測試設計、規格異動比對（`sa-qa diff`）與人工驗收報告匯出：
+
+```bash
+npm install -g @loviusc/sa-qa
+sa-qa init --spec-dir /path/to/this-spec-project
+```

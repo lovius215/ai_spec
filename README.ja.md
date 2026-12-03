@@ -1,6 +1,7 @@
 # sa-spec - システム分析 AI ワークスペース
 
 [![npm version](https://img.shields.io/npm/v/@loviusc/sa-spec.svg)](https://www.npmjs.com/package/@loviusc/sa-spec)
+[![Companion: @loviusc/sa-qa](https://img.shields.io/npm/v/@loviusc/sa-qa.svg?label=sa-qa)](https://www.npmjs.com/package/@loviusc/sa-qa)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 > 要件やアイデアを、確認可能・監査可能・コンフリクト検出可能なエンジニアリング仕様書へと整理する、AI主導開発向けシステム分析（SA）ドキュメント・ワークスペース。
@@ -62,8 +63,10 @@ project/
 ## 設計思想
 
 ```text
-sa-spec が仕様と境界を明確にし、AI 開発ツールが正しく実装する。
+@loviusc/sa-spec（システム分析・仕様作成） → AI コーディング実装（OpenSpec / Claude Code / Codex / Gemini） → @loviusc/sa-qa（QA テスト設計・受入検証）
 ```
+
+`sa-spec` が仕様と境界を明確にし、AI 開発ツールが正しく実装し、最後に下流の姉妹パッケージ [`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) が確定済み仕様に基づいてトレーサブルなテストケースと受入レポートを生成します。
 
 1. **防御的な影響評価**: `spec:analyze` は競合チェックを強制します。新しい要件が既存の権限、API シグネチャ、DB テーブルを意図せず上書き・破壊しないかを厳密に検証します。
 2. **決定論的ステートマシン**: `propose -> analyze -> commit` の流れを遵守します。AI が未確認の業務ルールやテーブルカラムを勝手に捏造することを防ぎます。競合が発見された場合は生成を停止し、人間の指示を仰ぎます。
@@ -174,6 +177,28 @@ sa-spec --version
 2. **単一言語の一貫性**: プロジェクト内の全仕様書は選択した言語に統一されます。
 3. **技術専門用語の英語表記維持**: 非英語モードであっても、標準的な技術用語（`REST API`、`Webhook`、`JWT`、`OAuth 2.0`、`Payload`、`Idempotency Key`、`Redis` など）は無理な直訳を避け、**原語の英語表記を強制維持**します。
 4. **アップグレード時の言語保護**: `sa-spec upgrade` は既存プロジェクトの言語を自動検知し、言語設定を勝手に変更しません。
+
+---
+
+## 下流連携ツール：[`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa)（QA テスト設計・受入ワークベンチ）
+
+[`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) は `@loviusc/sa-spec` のゼロ依存な下流姉妹パッケージであり、**実装完了後の QA テスト設計および手動受入テスト**を担います。`sa-spec` と連携することで「要件分析 → 開発実装 → テスト受入」の完全なサイクルを構築します：
+
+- **上流・下流の関係**：
+  - **上流 `@loviusc/sa-spec`**：競合チェックと採番を経て確定した仕様書（`project/index.md`、`system-spec.md`、`REQ-*`、`refs.md`、`_deprecated/`）を生成し、`handoff.md` を通じて AI 開発ツールへ実装を引き継ぎます。
+  - **下流 `@loviusc/sa-qa`**：`sa-spec` プロジェクトディレクトリを唯一の信頼できる情報源（Single Source of Truth）として直接読み込み、`REQ-xxx` に紐づくトレーサブルなテストケースを自動生成して仕様とテスト範囲を完全に同期します。
+- **主な連携機能**：
+  - **5 つのテスト分類 + `REG` 回帰テスト**：`sa-spec` の仕様から `UI` / `BIZ` / `FLOW` / `EDGE` / `PERM` テストケースを生成し、`sa-spec` の共有 API / DB 関連マップに基づき `REG` 回帰テストを自動付与します（バックエンド専用 `--no-ui` 要件では `UI` を自動的に `N/A` として扱います）。
+  - **上流仕様の変更・廃止検知 (`sa-qa diff`)**：`sa-spec` の仕様変更および `project/_deprecated/` と照合し、陳腐化したテスト（`STALE`）、未網羅要件（`UNCOVERED`）、廃止済み要件（`DEPRECATED`）を自動検知します。
+  - **ケース管理とテスト実行回の分離・多形式出力**：静的なテストケース（`qa/test-cases/`）と SIT / UAT の各テスト実行回（`qa/test-runs/`）を分離管理し、オフライン対話型 HTML テストボード、CSV（Excel / Jira 互換）、A4 PDF 受入レポート、Markdown 出力に対応します。
+  - **統一された 5 言語対応とミニマル構成**：`sa-spec` と同様に `ja`、`en`、`zh-TW`、`zh-CN`、`ko` に対応し、ワークスペース内に `skills/` や `rules/` を複製しない軽量構成を採用しています。
+
+```bash
+# インストールして既存の sa-spec ワークスペースと連携
+npm install -g @loviusc/sa-qa
+mkdir my-qa && cd my-qa
+sa-qa init --spec-dir ../my-spec
+```
 
 ---
 

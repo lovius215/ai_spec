@@ -1,6 +1,7 @@
 # sa-spec - 시스템 분석 AI 워크스페이스
 
 [![npm version](https://img.shields.io/npm/v/@loviusc/sa-spec.svg)](https://www.npmjs.com/package/@loviusc/sa-spec)
+[![Companion: @loviusc/sa-qa](https://img.shields.io/npm/v/@loviusc/sa-qa.svg?label=sa-qa)](https://www.npmjs.com/package/@loviusc/sa-qa)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 > 요구사항과 아이디어를 검증 가능하고, 감사 가능하며, 충돌 검사가 완료된 엔지니어링 기술 사양서로 정리하는 AI 기반 개발용 시스템 분석(SA) 문서 워크스페이스입니다.
@@ -62,8 +63,10 @@ project/
 ## 설계 철학
 
 ```text
-sa-spec이 요구사항과 경계를 명확히 정의하고, AI 개발 도구가 올바르게 구현합니다.
+@loviusc/sa-spec (시스템 분석 및 사양 산출) -> AI 개발 구현 (OpenSpec / Claude Code / Codex / Gemini) -> @loviusc/sa-qa (QA 테스트 설계 및 인수 검증)
 ```
+
+`sa-spec`이 요구사항과 경계를 명확히 정의하고, AI 개발 도구가 올바르게 구현한 뒤, 하위 자매 패키지인 [`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa)가 확정된 사양을 바탕으로 추적 가능한 테스트 케이스와 인수 보고서를 생성합니다.
 
 1. **방어적 영향도 평가**: `spec:analyze`는 충돌 검사를 강제합니다. 새로운 요구사항이 기존의 역할, 권한, API 서명, 데이터베이스 테이블을 무단으로 변경하지 않는지 사전에 철저히 검증합니다.
 2. **결정론적 상태 머신**: `propose -> analyze -> commit` 흐름을 엄격히 준수합니다. AI가 확인되지 않은 비즈니스 가설이나 테이블 컬럼을 임의로 날조(환각)하는 것을 방지하며, 충돌 발생 시 즉시 생성을 중단하고 사용자 확인을 요청합니다.
@@ -174,6 +177,28 @@ sa-spec --version
 2. **단일 언어의 순수성**: 프로젝트 내의 모든 사양 문서는 선택된 언어로 100% 통일됩니다.
 3. **기술 전문 용어의 영어 유지**: 비영어권 모드에서도 업계 표준 기술 용어(`REST API`, `Webhook`, `JWT`, `OAuth 2.0`, `Payload`, `Idempotency Key`, `Redis` 등)는 억지 번역을 지양하고 **원문 영어를 강제 유지**합니다.
 4. **업그레이드 보호**: `sa-spec upgrade` 실행 시 기존 프로젝트의 언어 설정을 자동으로 감지하여 유지합니다.
+
+---
+
+## 하위 연계 도구: [`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) (QA 테스트 설계 및 검증 워크벤치)
+
+[`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa)는 `@loviusc/sa-spec`의 외부 의존성 없는 하위 자매 패키지로, **구현 완료 후 QA 테스트 설계 및 수동 인수 테스트**를 담당하여 `sa-spec`과 함께 "요구사항 분석 -> 코드 구현 -> 테스트 인수"의 완전한 사이클을 완성합니다:
+
+- **상위 / 하위 관계**:
+  - **상위 `@loviusc/sa-spec`**: 충돌 검사 및 번호 확정을 거친 시스템 사양(`project/index.md`, `system-spec.md`, `REQ-*`, `refs.md`, `_deprecated/`)을 산출하고 `handoff.md`를 통해 AI 개발 도구에 구현 가이드를 전달합니다.
+  - **하위 `@loviusc/sa-qa`**: `sa-spec` 프로젝트 디렉토리를 단일 진실 공급원(Single Source of Truth)으로 직접 읽어 `REQ-xxx`까지 추적 가능한 테스트 케이스를 생성하며, 테스트 범위와 최신 사양의 일치를 유지합니다.
+- **핵심 연계 기능**:
+  - **5대 테스트 분류 + `REG` 회귀 테스트**: `sa-spec` 사양을 기반으로 `UI` / `BIZ` / `FLOW` / `EDGE` / `PERM` 테스트 케이스를 생성하고, `sa-spec`의 공유 API / DB 연관 정보를 반영해 `REG` 회귀 테스트를 자동 태깅합니다(백엔드 전용 `--no-ui` 요구사항은 `UI`를 자동으로 `N/A` 처리).
+  - **상위 사양 변경 및 폐기 감지 (`sa-qa diff`)**: `sa-spec` 변경 사항 및 `project/_deprecated/`와 비교하여 노후화된 테스트(`STALE`), 미커버 요구사항(`UNCOVERED`), 폐기된 요구사항(`DEPRECATED`)을 정밀하게 감지합니다.
+  - **케이스 저장소와 실행 회차 분리 및 다중 형식 내보내기**: 정적 테스트 케이스(`qa/test-cases/`)와 각 SIT / UAT 실행 회차(`qa/test-runs/`)를 분리 관리하며, 오프라인 대화형 HTML 테스트 보드, CSV(Excel / Jira 호환), A4 PDF 인수 보고서, Markdown 내보내기를 지원합니다.
+  - **동일한 5개 언어 및 미니멀 워크스페이스 구조**: `sa-spec`과 동일하게 `ko`, `en`, `zh-TW`, `zh-CN`, `ja`를 지원하며 워크스페이스에 `skills/` 및 `rules/` 폴더를 복제하지 않습니다.
+
+```bash
+# 설치 및 기존 sa-spec 워크스페이스 연결
+npm install -g @loviusc/sa-qa
+mkdir my-qa && cd my-qa
+sa-qa init --spec-dir ../my-spec
+```
 
 ---
 

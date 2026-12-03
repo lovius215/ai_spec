@@ -1,6 +1,7 @@
 # sa-spec - System Analysis AI Workspace
 
 [![npm version](https://img.shields.io/npm/v/@loviusc/sa-spec.svg)](https://www.npmjs.com/package/@loviusc/sa-spec)
+[![Companion: @loviusc/sa-qa](https://img.shields.io/npm/v/@loviusc/sa-qa.svg?label=sa-qa)](https://www.npmjs.com/package/@loviusc/sa-qa)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 > A lightweight, defensive system analysis documentation workspace that turns ideas into verifiable, auditable, and conflict-checked engineering specifications for AI-driven development.
@@ -62,8 +63,10 @@ project/
 ## Design Philosophy
 
 ```text
-sa-spec defines what to build and its constraints; AI code tools build it right.
+@loviusc/sa-spec (System Analysis & Specs) -> AI Code Implementation (OpenSpec / Claude Code / Codex / Gemini) -> @loviusc/sa-qa (QA Test Design & UAT)
 ```
+
+`sa-spec` defines what to build and its constraints; AI code tools build it right; and the downstream companion package [`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) turns finalized specs into traceable test cases and acceptance reports.
 
 1. **Defensive Impact Assessment**: `spec:analyze` enforces conflict detection. It explicitly checks whether a new requirement mutates existing roles, permissions, API signatures, or database tables, preventing regressions and security flaws.
 2. **Deterministic State Machine**: `propose -> analyze -> commit`. The AI is strictly prohibited from inventing unconfirmed business assumptions or hallucinating table columns. If conflicts are detected, document generation halts until the user clarifies.
@@ -185,6 +188,28 @@ Once a requirement is finalized via `scc`, pass `handoff.md` to your development
 Please read project/REQ-001-login/handoff.md first as the primary implementation entry point.
 Refer to srs.md, uml/, openapi.yaml, and db-schema.md in the same directory for detailed contracts.
 Do not invent unconfirmed roles, APIs, or database columns.
+```
+
+---
+
+## Companion Package: [`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) (QA Test Design & Verification Workbench)
+
+[`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) is a zero-dependency downstream companion CLI to `@loviusc/sa-spec` built for **QA test design and manual acceptance testing after implementation**, completing the end-to-end "Analysis -> Implementation -> Verification" workflow:
+
+- **Upstream / Downstream Relationship**:
+  - **Upstream (`@loviusc/sa-spec`)**: Produces conflict-checked, finalized engineering specifications (`project/index.md`, `system-spec.md`, `REQ-*`, `refs.md`, and `_deprecated/`), and hands off implementation constraints via `handoff.md`.
+  - **Downstream (`@loviusc/sa-qa`)**: Reads your `sa-spec` workspace directly as the Single Source of Truth and generates test cases traceable back to `REQ-xxx`, keeping test coverage aligned with the latest specs.
+- **Core Integration Capabilities**:
+  - **5 Test Categories + `REG` Regression**: Generates `UI` / `BIZ` / `FLOW` / `EDGE` / `PERM` test cases from `sa-spec` artifacts and automatically flags `REG` regression tests based on shared API/DB references (backend-only `--no-ui` specs automatically mark `UI` as `N/A`).
+  - **Upstream Spec Drift Detection (`sa-qa diff`)**: Compares against `sa-spec` updates and `project/_deprecated/` to detect `STALE` test cases, `UNCOVERED` requirements, and `DEPRECATED` specs.
+  - **Separated Test Runs & Multi-Format Export (0-Token)**: Keeps static `qa/test-cases/` separate from execution `qa/test-runs/`, and exports offline interactive HTML boards, CSV (Excel / Jira compatible), A4 PDF acceptance reports, or Markdown checklists.
+  - **Consistent 5-Language i18n & Minimalist Workspace**: Supports `en`, `zh-TW`, `zh-CN`, `ja`, and `ko`, with built-in CLI rules/templates and no `skills/` or `rules/` clutter.
+
+```bash
+# Install and bind to an existing sa-spec workspace
+npm install -g @loviusc/sa-qa
+mkdir my-qa && cd my-qa
+sa-qa init --spec-dir ../my-spec
 ```
 
 ---

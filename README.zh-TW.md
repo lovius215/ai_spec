@@ -1,6 +1,7 @@
 # 個人系統分析 AI 工作台 / System Analysis AI Workspace
 
 [![npm version](https://img.shields.io/npm/v/@loviusc/sa-spec.svg)](https://www.npmjs.com/package/@loviusc/sa-spec)
+[![Companion: @loviusc/sa-qa](https://img.shields.io/npm/v/@loviusc/sa-qa.svg?label=sa-qa)](https://www.npmjs.com/package/@loviusc/sa-qa)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 > A lightweight system analysis documentation workspace CLI that turns ideas into verifiable, auditable, and conflict-checked specifications for AI-driven development.
@@ -88,11 +89,13 @@ project/
 
 每個需求都固定產出 SRS、UML、OpenAPI、DB Schema、handoff 與 history，讓需求從業務邏輯、流程狀態、系統介面、資料結構到開發交接都有跡可循。`handoff.md` 則作為 OpenSpec 或其他 AI 開發工具的入口文件，讓 AI 先讀已確認的限制與驗收條件，再開始開發。
 
-換句話說：
+換句話說，在完整的 AI 驅動開發生命週期中：
 
 ```text
-sa-spec 先把需求說清楚，OpenSpec 再把需求做出來。
+@loviusc/sa-spec（系統分析與規格產出） → AI 開發實作（OpenSpec / Claude Code / Codex / Gemini） → @loviusc/sa-qa（QA 測試設計與人工驗收）
 ```
+
+`sa-spec` 先把需求說清楚，AI 開發工具再把需求做出來，最後交由下游姊妹套件 [`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) 根據已確認規格產出可追溯的測試案例與驗收報告。
 
 ## 安裝前準備
 
@@ -765,6 +768,26 @@ git push origin master
 - `project/system-spec.md` 只能在 `spec:commit` 依使用者確認內容更新。
 - **鐵律**：只要 Git 有設定 remote，`scp` 與 `scc` 都會自動推送至 remote；`scc` 預設合併回主分支、推送成功後自動刪除已合併的 feature 分支（若遠端主分支受保護推送失敗則自動退回保留分支改走 PR；亦可設 `合併策略：pr`）。
 - 一次最多問 3 個待確認問題，優先詢問會影響範圍、資料、權限、API、DB 或驗收的問題。
+
+## 下游配套工具：[`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa)（QA 測試設計與驗收工作台）
+
+[`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) 是 `@loviusc/sa-spec` 的零外部依賴下游姊妹套件，專門負責**開發實作完成後的 QA 測試設計與人工驗收**，與 `sa-spec` 形成完整的「需求分析 → 程式開發 → 測試驗收」閉環：
+
+- **上游與下游關係**：
+  - **上游 `@loviusc/sa-spec`**：產出經過衝突檢查與定號歸檔的系統規格（`project/index.md`、`system-spec.md`、`REQ-*`、`refs.md` 與 `_deprecated/`），並透過 `handoff.md` 交接給 AI 開發工具實作。
+  - **下游 `@loviusc/sa-qa`**：直接讀取 `sa-spec` 專案目錄作為唯一真相來源（Single Source of Truth），自動產出可追溯至 `REQ-xxx` 的測試案例，確保測試範圍與最新規格完全對齊。
+- **核心串接能力**：
+  - **5 大測試分類 + `REG` 回歸測試**：依 `sa-spec` 規格產出 `UI` / `BIZ` / `FLOW` / `EDGE` / `PERM` 測試案例，並結合 `sa-spec` 的共享 API / DB 關聯自動標註 `REG` 回歸測試（純後端 `--no-ui` 需求自動將 `UI` 標註為 `N/A`）。
+  - **上游規格異動偵測 (`sa-qa diff`)**：自動比對 `sa-spec` 規格變更與 `project/_deprecated/`，精準偵測過時測試（`STALE`）、未覆蓋需求（`UNCOVERED`）與已棄用需求（`DEPRECATED`）。
+  - **案例庫與執行輪次分離 + 多格式匯出**：靜態測試案例（`qa/test-cases/`）與每次 SIT / UAT 測試輪次（`qa/test-runs/`）分離管理，支援離線互動 HTML 測試板、CSV（Excel / Jira 相容）、A4 驗收報告 PDF 與 Markdown 匯出。
+  - **一致的 5 語系與極簡架構**：比照 `sa-spec` 支援 `zh-TW`、`en`、`zh-CN`、`ja`、`ko`，工作區同樣不複製 `skills/` 與 `rules/` 資料夾。
+
+```bash
+# 安裝並綁定既有的 sa-spec 規格專案
+npm install -g @loviusc/sa-qa
+mkdir my-qa && cd my-qa
+sa-qa init --spec-dir ../my-spec
+```
 
 ## 範例專案（完整產出與衝突示範）
 

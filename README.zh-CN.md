@@ -1,6 +1,7 @@
 # sa-spec - 个人系统分析 AI 工作台
 
 [![npm version](https://img.shields.io/npm/v/@loviusc/sa-spec.svg)](https://www.npmjs.com/package/@loviusc/sa-spec)
+[![Companion: @loviusc/sa-qa](https://img.shields.io/npm/v/@loviusc/sa-qa.svg?label=sa-qa)](https://www.npmjs.com/package/@loviusc/sa-qa)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 > 轻量级、防御性的系统分析文档工作台。通过固定流程把业务想法整理为可确认、可归档、可检查的技术规格文档，为 AI 辅助开发提供明确边界。
@@ -62,8 +63,10 @@ project/
 ## 设计理念
 
 ```text
-sa-spec 先把需求说清楚、定好边界；AI 代码工具再把需求实现出来。
+@loviusc/sa-spec（系统分析与规格产出） → AI 开发实现（OpenSpec / Claude Code / Codex / Gemini） → @loviusc/sa-qa（QA 测试设计与人工验收）
 ```
+
+`sa-spec` 先把需求说清楚、定好边界；AI 代码工具再把需求实现出来；最后由下游姊妹套件 [`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) 基于已归档规格产出可追溯的测试用例与验收报告。
 
 1. **防御性影响评估**：`spec:analyze` 强制执行冲突检查。特别关注新需求是否会无意间篡改既有角色、权限、API 签名或数据表字段，规避线上安全隐患与逻辑破坏。
 2. **确定性状态机**：遵循 `propose -> analyze -> commit` 状态流转。严禁 AI 凭空臆造未确认的业务规则。发现冲突必须立即暂停，交由人工厘清。
@@ -174,6 +177,28 @@ sa-spec --version
 2. **全项目语言纯粹**：同一项目内所有需求规格必须 100% 使用该语言，不得杂糅。
 3. **技术专有名词保留原生英文**：非英语系模式下，业界公认的成熟技术术语（如 `REST API`, `Webhook`, `JWT`, `OAuth 2.0`, `Payload`, `Idempotency Key`, `Redis` 等）**强制保持原生英文，禁止生硬直译**。
 4. **升级保护**：执行 `sa-spec upgrade` 时自动继承既有项目语言，不打扰用户。
+
+---
+
+## 下游配套工具：[`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa)（QA 测试设计与验收工作台）
+
+[`@loviusc/sa-qa`](https://www.npmjs.com/package/@loviusc/sa-qa) 是 `@loviusc/sa-spec` 的零外部依赖下游姊妹套件，专注于**开发实现完成后的 QA 测试设计与人工验收**，与 `sa-spec` 共同构成完整的“需求分析 → 编码实现 → 测试验收”闭环：
+
+- **上下游关系**：
+  - **上游 `@loviusc/sa-spec`**：产出经过冲突检查与定号归档的系统规格（`project/index.md`、`system-spec.md`、`REQ-*`、`refs.md` 与 `_deprecated/`），并通过 `handoff.md` 交接给 AI 编码工具实现。
+  - **下游 `@loviusc/sa-qa`**：直接读取 `sa-spec` 项目目录作为唯一真相来源（Single Source of Truth），自动生成可追溯至 `REQ-xxx` 的测试用例，确保测试范围与最新规格严格对齐。
+- **核心联动能力**：
+  - **5 大测试分类 + `REG` 回归测试**：根据 `sa-spec` 规格产出 `UI` / `BIZ` / `FLOW` / `EDGE` / `PERM` 测试用例，并结合 `sa-spec` 的共享 API / DB 关联自动标注 `REG` 回归测试（纯后端 `--no-ui` 需求自动将 `UI` 标注为 `N/A`）。
+  - **上游规格变更检测 (`sa-qa diff`)**：自动比对 `sa-spec` 规格变动与 `project/_deprecated/`，精准识别过时用例（`STALE`）、未覆盖需求（`UNCOVERED`）与已弃用需求（`DEPRECATED`）。
+  - **用例库与执行轮次分离 + 多格式导出**：静态测试用例（`qa/test-cases/`）与每次 SIT / UAT 测试轮次（`qa/test-runs/`）分离管理，支持离线交互 HTML 测试板、CSV（Excel / Jira 兼容）、A4 验收报告 PDF 与 Markdown 导出。
+  - **一致的 5 语系与极简架构**：比照 `sa-spec` 完整支持 `zh-TW`、`en`、`zh-CN`、`ja`、`ko`，工作区同样不复制 `skills/` 与 `rules/` 文件夹。
+
+```bash
+# 安装并绑定既有的 sa-spec 规格项目
+npm install -g @loviusc/sa-qa
+mkdir my-qa && cd my-qa
+sa-qa init --spec-dir ../my-spec
+```
 
 ---
 
