@@ -23,7 +23,7 @@
 
 OpenSpec, Claude Code, OpenAI Codex, Gemini CLI 등 코드 생성 AI 도구가 구현을 시작하기 전에, 요구사항의 범위, 경계, 데이터 모델, API 인터페이스, 권한 매트릭스, 인수 조건을 사전에 명확히 정의하여 후속 개발이 안전하고 명확한 경계 내에서 진행되도록 보장합니다.
 
-> **예제 프로젝트**: [`examples/basic-login/`](examples/basic-login/)에서 승인 완료된 요구사항(`REQ-001-user-login`), 충돌 초안(`passwordless-login`), [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)를 확인할 수 있으며, `sa-spec check --strict` 및 `sa-spec impact --json`을 바로 실행해 볼 수 있습니다.
+> **예제 프로젝트**: `sa-spec check --strict`를 통과하는 한국어 전체 예제는 [`examples/i18n/ko/`](examples/i18n/ko/)에서 확인할 수 있습니다. 또한 [`examples/basic-login/`](examples/basic-login/)(`zh-TW` 전체 기능 쇼케이스)에는 승인된 요구사항(`REQ-001`), 충돌 초안(`passwordless-login`), `_deprecated/`, `refs.md`, `master-schema.md`, `.sa-spec/rules/` 및 [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)가 포함되어 있습니다. 다른 언어 예제: [`en`](examples/i18n/en/), [`zh-CN`](examples/i18n/zh-CN/), [`ja`](examples/i18n/ja/).
 
 일상 작업에서 터미널에는 **`sa-spec init`** 과 **`sa-spec upgrade`** 두 가지만 필요하며, 나머지는 AI Chat에서 아래 **8개 단축키**로 실행합니다:
 
@@ -177,6 +177,19 @@ sa-spec --version
 2. **단일 언어의 순수성**: 프로젝트 내의 모든 사양 문서는 선택된 언어로 100% 통일됩니다.
 3. **기술 전문 용어의 영어 유지**: 비영어권 모드에서도 업계 표준 기술 용어(`REST API`, `Webhook`, `JWT`, `OAuth 2.0`, `Payload`, `Idempotency Key`, `Redis` 등)는 억지 번역을 지양하고 **원문 영어를 강제 유지**합니다.
 4. **업그레이드 보호**: `sa-spec upgrade` 실행 시 기존 프로젝트의 언어 설정을 자동으로 감지하여 유지합니다.
+
+---
+
+## 선택형 MCP 프로젝트 관리 연동 (Jira / Trello 등)
+
+`sa-spec`은 외부 프로젝트 관리 도구에 의존하지 않으며 **별도 설정 없이 100% 로컬로 동작**합니다. 팀에서 **Jira, Trello, Linear, GitHub Issues** 등을 사용하고 AI 도구에 해당 **MCP Server**(예: Atlassian 공식 Jira / Trello MCP 또는 AI 도구 플러그인 마켓)가 활성화되어 있다면, 채팅에서 바로 연동할 수 있습니다:
+
+* **티켓 기반 제안 (`scp`)**: 채팅에 외부 티켓 번호나 URL(예: `scp PROJ-123` 또는 Jira/Trello URL)을 입력하면 AI가 MCP를 통해 내용을 읽어 초안을 작성하고 `srs.md`에 출처를 기록합니다(`외부 티켓`, `External Ref`, `Jira`, `Trello` 등의 접두사 지원, 예: `- 외부 티켓: [PROJ-123](https://...)`).
+* **확정 및 폐기 시 역동기화 (`scc` / `scd`)**: 아카이브 또는 폐기 완료 후 `srs.md`에 외부 티켓이 기록되어 있으면, AI가 MCP를 통해 `handoff.md` 요약, 상태 또는 폐기 안내를 해당 티켓에 기록할 수 있습니다.
+* **인덱스에 전체 URL 보존**: `sa-spec reindex`와 `finalize`는 `srs.md`에서 외부 티켓의 전체 URL을 자동 추출해 `project/index.md` 설명란에(80자 요약 잘림 없이) 유지하므로, 나중에 언제든 클릭하여 원 티켓을 추적할 수 있습니다:
+  ```markdown
+  | REQ-001 | OAuth 로그인 | [PROJ-123](https://your-org.atlassian.net/browse/PROJ-123) 소셜 로그인 연동 | 승인됨 | ... |
+  ```
 
 ---
 

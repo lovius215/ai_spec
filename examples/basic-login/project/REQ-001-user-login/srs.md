@@ -2,6 +2,7 @@
 
 - 狀態：已審核
 - 版本：1.0.0
+- 外部單號：[AUTH-101](https://your-org.atlassian.net/browse/AUTH-101)
 
 ## 摘要
 提供已註冊會員透過 Email 與密碼登入系統，驗證通過後簽發短期 JWT Access Token，並記錄登入稽核紀錄。

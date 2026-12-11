@@ -92,9 +92,10 @@ const STAGE_CONFIG = {
     stage: "propose",
     command: "spec:propose (scp)",
     summary: "建立需求 feature 分支並產出延遲定號（{{REQ_ID}}）草稿目錄。",
-    recommendedRules: ["spec", "file-style"],
+    recommendedRules: ["spec", "simplicity", "file-style"],
     recommendedTemplates: ["srs", "handoff", "history", "openapi", "db-schema"],
     steps: [
+      "選配 MCP／外部票券：若使用者提供外部票券單號或網址（如 Jira / Trello / Linear / GitHub Issue），環境有對應 MCP 工具時先讀取內容作為提案輸入與分支命名依據；不論是否啟用 MCP，皆將來源以 Markdown 連結記於 srs.md 檔頭（例如 - 外部單號：[PROJ-123](URL) 或 - External Ref: [PROJ-123](URL)，以便 index.md 與 PDF 皆可點擊）；未提供則直接略過。",
       "新需求：依需求英文短名建立並切換至專屬 feature 分支（feat/<name>）；若已在 feature branch 則沿用（若需求標題為中文，需提供英文 --slug）。",
       "既有需求修改（scc 後再次修訂）：執行 sa-spec revise --id REQ-xxx 建立並切換至 feat/REQ-xxx-<slug> 新分支，直接針對既有 project/REQ-xxx-<slug>/ 修訂（保留原 REQ-xxx 編號，不另建新資料夾）。",
       "鐵律：若有設定 Git remote，立即將新建分支執行 git push -u <remote> <branch>；推送失敗僅回報認證或網路問題。",
@@ -125,6 +126,7 @@ const STAGE_CONFIG = {
     summary: "全面檢查既有需求衝突，無衝突才產出 SRS、UML、OpenAPI、DB Schema 與 Handoff 草稿。",
     recommendedRules: [
       "spec",
+      "simplicity",
       "uml-style",
       "wireframe",
       "db-table",
@@ -160,7 +162,8 @@ const STAGE_CONFIG = {
       "需求目標、主要流程、例外流程與失敗情境完整無缺漏",
       "角色權限、資料存取邊界與狀態轉換邏輯前後一致",
       "SRS、UML、OpenAPI (request/response/狀態碼) 與 DB Schema (欄位/型別/關聯/約束) 四方契約一致",
-      "驗收條件具體可測試，未確認規則已明確列為待確認事項而非擅自假設"
+      "驗收條件具體可測試，未確認規則已明確列為待確認事項而非擅自假設",
+      "無過度設計（YAGNI）：未為未來假設預留抽象層、猜測性欄位或擅自引入未確認基礎設施"
     ]
   },
   commit: {
@@ -173,7 +176,8 @@ const STAGE_CONFIG = {
       "先確認已獲使用者明確同意後，才可將 srs.md / handoff.md / db-schema.md 狀態改為「已審核」，並依確認內容更新 project/system-spec.md、補齊 handoff.md 11 項必要章節與 history.md（未經確認不可標示「已審核」）。",
       "於定號合併前執行 sa-spec check --strict 通過前置品質閘門（交付物齊全、單檔單圖、契約一致、已審核無待補充 / TBD）。",
       "執行 sa-spec finalize --name <slug-or-REQ-xxx>：若有 Git remote 先推分支並 fetch --prune 遠端狀態；新需求自動向主分支（main/master 與遠端主分支）查詢最新可用序號定號 REQ-xxx 並替換 {{REQ_ID}}，既有 REQ-xxx 修訂則自動保留原編號，同時更新 project/index.md 與既有 mindmap.puml。",
-      "預設 auto-merge 模式會在工作區乾淨後自動建立 commit、切回主分支合併、推送主分支至 remote，並自動刪除本機與遠端 feature 分支（若遠端主分支受保護推送失敗，則自動退回並保留 feature 分支改走 PR；若需強制 PR 模式可加 --pr / --no-merge 或設 合併策略：pr）。"
+      "預設 auto-merge 模式會在工作區乾淨後自動建立 commit、切回主分支合併、推送主分支至 remote，並自動刪除本機與遠端 feature 分支（若遠端主分支受保護推送失敗，則自動退回並保留 feature 分支改走 PR；若需強制 PR 模式可加 --pr / --no-merge 或設 合併策略：pr）。",
+      "選配 MCP 串接：finalize 會自動將 srs.md 檔頭的外部連結同步至 project/index.md（無須手動編輯 index.md）；歸檔完成後，若該需求有記錄外部票券且環境有對應 MCP 工具，詢問或依使用者指示將 handoff.md 摘要與狀態回寫至該票券（並區分已合併主分支或待 PR 合併）；無則直接略過。"
     ],
     tasks: [
       "說明本次歸檔任務目標、確認版本狀態與預期 Git 操作",
@@ -258,7 +262,8 @@ const STAGE_CONFIG = {
       "確認目標為已定號需求（project/REQ-xxx-*）；若為未定號草稿（project/<slug>/），嚴禁移入 _deprecated/，應提醒使用者並直接刪除草稿目錄與 feature 分支。",
       "執行 sa-spec map --focus REQ-xxx --json 檢查 1-hop 直接依賴方；若仍有其他現行需求共用資料表或引用該需求，先向使用者說明影響範圍並確認是否已修訂依賴方或確定一併下線（必要時加 --force）。",
       "獲使用者明確同意後，執行 sa-spec deprecate --id REQ-xxx [--reason \"...\"] [--superseded-by REQ-yyy] [--force]：自動將狀態更新為「已棄用」、注入 AI 程式移除／遷移指引至 handoff.md、移至 project/_deprecated/、更新雙索引並建立 commit 與合併。",
-      "嚴格提醒：handoff.md 中的 DB 清理僅限移除程式碼層存取與盤點關聯；凡涉及 DROP TABLE、DROP COLUMN、TRUNCATE 或 DELETE 等破壞性操作，嚴禁 AI 自主執行，必須交由人工審核與介入處理。"
+      "嚴格提醒：handoff.md 中的 DB 清理僅限移除程式碼層存取與盤點關聯；凡涉及 DROP TABLE、DROP COLUMN、TRUNCATE 或 DELETE 等破壞性操作，嚴禁 AI 自主執行，必須交由人工審核與介入處理。",
+      "選配 MCP 串接：棄用完成後，若該需求有記錄外部票券且環境有對應 MCP 工具，提醒或協助在該票券補上棄用說明；無則直接略過。"
     ],
     tasks: [
       "說明本次棄用目標、影響範圍（1-hop 依賴）與預期備份路徑",
@@ -285,7 +290,8 @@ const STAGE_CONFIG = {
     steps: [
       "確認目標存在於 project/_deprecated/REQ-xxx-*，並向使用者說明將恢復該需求至現行規格目錄（狀態將重設為待確認，需再經過 sca 與 scc 確認）。",
       "執行 sa-spec restore --id REQ-xxx：將目錄移回 project/、移除 handoff.md 的棄用交接區塊、將狀態重設為「待確認」、寫入 history.md 恢復紀錄並重建雙索引與自動合併。",
-      "恢復啟用後，建議執行 spec:analyze (sca) 檢查該需求與目前現行需求的最新 API / DB 相容性與衝突，確認無誤後再透過 spec:commit (scc) 重新審核歸檔。"
+      "恢復啟用後，建議執行 spec:analyze (sca) 檢查該需求與目前現行需求的最新 API / DB 相容性與衝突，確認無誤後再透過 spec:commit (scc) 重新審核歸檔。",
+      "選配 MCP 串接：恢復啟用完成後，若該需求有記錄外部票券且環境有對應 MCP 工具，提醒或協助在該票券補上已恢復啟用之說明；無則直接略過。"
     ],
     tasks: [
       "說明本次恢復啟用目標（project/_deprecated/REQ-xxx-*）與預期結果",
@@ -839,12 +845,12 @@ function getTemplatesPackageVersion(templatesDir) {
   try {
     const pkgPath = path.join(templatesDir, "..", "package.json");
     if (fs.existsSync(pkgPath)) {
-      return JSON.parse(fs.readFileSync(pkgPath, "utf8")).version || "0.2.15";
+      return JSON.parse(fs.readFileSync(pkgPath, "utf8")).version || "0.2.16";
     }
   } catch {
     // ignore read failure
   }
-  return "0.2.15";
+  return "0.2.16";
 }
 
 function buildLocalizedTemplateByName(name, langConfig, templatesDir) {

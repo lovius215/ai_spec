@@ -23,7 +23,7 @@
 
 OpenSpec、Claude Code、OpenAI Codex、Gemini CLI などの AI 開発ツールがコード実装を始める前に、要件のスコープ、境界線、データモデル、API 規約、権限マトリクス、受入条件を事前に明確化し、安全で堅牢な開発境界を定義します。
 
-> **サンプルプロジェクト**：[`examples/basic-login/`](examples/basic-login/) に承認済み要件（`REQ-001-user-login`）・競合ドラフト（`passwordless-login`）・[`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md) を収録しています（`sa-spec check --strict` / `sa-spec impact --json` をそのまま試せます）。
+> **サンプルプロジェクト**：`sa-spec check --strict` に合格する日本語の完全サンプルは [`examples/i18n/ja/`](examples/i18n/ja/) をご覧ください。また、[`examples/basic-login/`](examples/basic-login/)（`zh-TW` フル機能ショーケース）では承認済み要件（`REQ-001`）・競合ドラフト（`passwordless-login`）・`_deprecated/`・`refs.md`・`master-schema.md`・`.sa-spec/rules/`・[`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md) を収録しています。他言語サンプル：[`en`](examples/i18n/en/)、[`zh-CN`](examples/i18n/zh-CN/)、[`ko`](examples/i18n/ko/)。
 
 日常的にターミナルで使うのは **`sa-spec init`** と **`sa-spec upgrade`** の 2 つだけです。それ以外は AI Chat で以下の **8 つの略称**から実行します：
 
@@ -177,6 +177,19 @@ sa-spec --version
 2. **単一言語の一貫性**: プロジェクト内の全仕様書は選択した言語に統一されます。
 3. **技術専門用語の英語表記維持**: 非英語モードであっても、標準的な技術用語（`REST API`、`Webhook`、`JWT`、`OAuth 2.0`、`Payload`、`Idempotency Key`、`Redis` など）は無理な直訳を避け、**原語の英語表記を強制維持**します。
 4. **アップグレード時の言語保護**: `sa-spec upgrade` は既存プロジェクトの言語を自動検知し、言語設定を勝手に変更しません。
+
+---
+
+## オプションの MCP 連携（Jira / Trello 等）
+
+`sa-spec` は外部プロジェクト管理ツールへの依存を必須とせず、**設定不要で 100% ローカル動作**します。チームで **Jira、Trello、Linear、GitHub Issues** などを使用し、AI クライアントで対応する **MCP Server**（例：Atlassian 公式 Jira / Trello MCP や各 AI ツールのプラグインマーケット）を有効にしている場合は、チャット上でシームレスに連携できます：
+
+* **起票からの提案（`scp`）**: チケット番号や URL（例：`scp PROJ-123` や Jira / Trello の URL）を貼るだけで、AI が MCP 経由で内容を読み取り起草し、`srs.md` に参照元を記録します（`外部チケット`、`External Ref`、`Jira`、`Trello` 等のプレフィックスに対応。例：`- 外部チケット：[PROJ-123](https://...)`）。
+* **確定・非推奨化時の書き戻し（`scc` / `scd`）**: アーカイブや非推奨化の後、`srs.md` に外部チケットが記録されていれば、AI が MCP 経由で `handoff.md` の要約・ステータス・非推奨理由を元チケットへ書き戻せます。
+* **インデックスでの完全な URL 保持**: `sa-spec reindex` および `finalize` は `srs.md` から外部チケットの完全な URL を自動抽出し、`project/index.md` の概要欄に（80 文字の切り詰め対象外として）保持するため、後からいつでも直接リンクで追跡できます：
+  ```markdown
+  | REQ-001 | OAuth ログイン | [PROJ-123](https://your-org.atlassian.net/browse/PROJ-123) サードパーティ認証フロー | 承認済み | ... |
+  ```
 
 ---
 

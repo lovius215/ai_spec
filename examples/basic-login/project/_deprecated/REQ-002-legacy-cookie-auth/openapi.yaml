@@ -1,0 +1,14 @@
+openapi: 3.0.3
+info:
+  title: "REQ-002 舊版 Cookie Session 登入 API（已棄用）"
+  version: 1.1.0
+paths:
+  /api/v1/auth/legacy-cookie:
+    post:
+      deprecated: true
+      summary: 舊版 Cookie Session 登入（已由 REQ-001 取代）
+      responses:
+        '200':
+          description: 建立 Session 成功
+        '401':
+          description: 帳號或密碼錯誤

@@ -267,7 +267,7 @@ project/
   system-spec.md
 ```
 
-完整分析規範（原 `SKILL.md`）與補充規則（`spec`、`uml-style`、`wireframe`、`db-table`、`estimation`、`system-spec`、`file-style`、`history`、`review`）皆已內建於 `@loviusc/sa-spec` CLI 中，AI 與開發者可透過 `sa-spec instructions`、`sa-spec rules` 與 `sa-spec templates` 即時讀取；**專案目錄內不會出現 `skills/` 與 `rules/` 資料夾**，保持規格專案整潔並避免規範副本與套件更新脫鉤（註：`@loviusc/sa-spec` 為公開開源套件，隱藏資料夾僅為維持工作區整潔，並非將規範加密保密）。
+完整分析規範（原 `SKILL.md`）與補充規則（`spec`、`simplicity`、`uml-style`、`wireframe`、`db-table`、`estimation`、`system-spec`、`file-style`、`history`、`review`）皆已內建於 `@loviusc/sa-spec` CLI 中，AI 與開發者可透過 `sa-spec instructions`、`sa-spec rules` 與 `sa-spec templates` 即時讀取；**專案目錄內不會出現 `skills/` 與 `rules/` 資料夾**，保持規格專案整潔並避免規範副本與套件更新脫鉤（註：`@loviusc/sa-spec` 為公開開源套件，隱藏資料夾僅為維持工作區整潔，並非將規範加密保密）。
 
 `spec:init` 規則會檢查 Git 狀態；若目前資料夾還不是 Git repository，會自動執行 `git init`。
 
@@ -309,7 +309,7 @@ sa-spec check
 | `sa-spec deprecate --id REQ-001 [--reason "..."] [--superseded-by REQ-002] [--force] [--auto-merge \| --pr \| --no-merge]` | 棄用並備份已定號需求至 `project/_deprecated/`（永久保留 `REQ-001` 序號不重用；未定號草稿會被拒並提示直接刪除）、自動注入 AI 程式移除／遷移指引至 `handoff.md`，並在有 1-hop 關聯依賴時阻擋（可加 `--force` 放行）。 |
 | `sa-spec restore --id REQ-001 [--auto-merge \| --pr \| --no-merge]` | 將 `project/_deprecated/` 中的棄用需求恢復啟用回 `project/`（保留原編號、清除棄用區塊並重設狀態為 `待確認`）。 |
 | `sa-spec instructions [init\|propose\|analyze\|commit\|deprecate\|restore\|pdf\|map] [--with-rules] [--json]` | 輸出目前工作區狀態、對應階段步驟與套件內建完整系統分析規範（供 AI 動態讀取）。 |
-| `sa-spec rules [name\|all] [--list] [--json]` | 讀取或列出套件內建補充規則（`spec`、`uml-style`、`wireframe`、`db-table`、`estimation`、`system-spec`、`file-style`、`history`、`review`）。 |
+| `sa-spec rules [name\|all] [--list] [--json]` | 讀取或列出套件內建補充規則（`spec`、`simplicity`、`uml-style`、`wireframe`、`db-table`、`estimation`、`system-spec`、`file-style`、`history`、`review`）。 |
 | `sa-spec templates [name] [--lang <code>] [--list] [--json]` | 讀取或列出套件內建規格與圖表範本（依專案語言或 `--lang` 輸出對應語系的 `srs`、`db-schema`、`handoff`、`history`、`uml-sequence`、`uml-wireframe` 等）。 |
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 將指定 `.md` 或需求目錄匯出為 PDF（或加 `--html` 輸出不依賴瀏覽器的獨立 HTML；優先使用本機 `plantuml` 轉繪 SVG，預設不外傳公開伺服器）。 |
 | `sa-spec impact [--json]` | 掃描 `project/` 產出跨需求 API / DB 輕量影響矩陣並偵測潛在重疊碰撞（亦自動注入 `sa-spec instructions analyze`）。 |
@@ -441,6 +441,17 @@ docs(REQ-001): 番茄時鐘 - 新增專注與休息計時需求
 ```
 
 **鐵律**：只要 Git repository 有設定 remote（例如 `origin`），在 `scp` 建立分支與 `scc` 歸檔合併時，都會**自動執行 `git push` 推送至 remote**。如果 push 失敗，只回報認證或網路問題，不會回滾已完成的文件歸檔與本機 commit。
+
+### 選配 MCP 專案管理整合（Jira / Trello 等）
+
+`sa-spec` **不強制依賴任何外部專案管理工具**，無需額外設定即可 100% 本地運作；若你的團隊使用 **Jira、Trello、Linear 或 GitHub Issues**，且 AI 工具已啟用對應的 **MCP Server**（例如 Atlassian 官方 Jira / Trello MCP 或各 AI 工具外掛市集），即可直接在 Chat 無縫串接：
+
+* **提案讀取（`scp`）**：直接在對話提供外部單號或網址（如 `scp PROJ-123` 或貼上 Jira / Trello URL），AI 會透過 MCP 讀取票券內容起草，並將來源單號／連結記於 `srs.md`（支援 `外部單號`、`外部連結`、`External Ref`、`Jira`、`Trello` 等前綴，如 `- 外部單號：[PROJ-123](https://...)`）。
+* **歸檔與棄用回寫（`scc` / `scd`）**：歸檔或棄用完成後，若 `srs.md` 有記錄外部票券，AI 可依指示透過 MCP 將 `handoff.md` 摘要、歸檔狀態或棄用說明寫回原票券。
+* **索引保留完整連結**：`sa-spec reindex` 與 `finalize` 會自動從 `srs.md` 擷取外部單號／完整 URL 並保留於 `project/index.md` 的敘述欄（不受 80 字摘要截斷影響），日後可隨時點擊追溯原單：
+  ```markdown
+  | REQ-001 | OAuth 登入 | [PROJ-123](https://your-org.atlassian.net/browse/PROJ-123) 提供第三方登入流程 | 已歸檔 | ... |
+  ```
 
 ## 多人協作解決方案（Git-Flow 與延遲綁定 ID）
 
@@ -789,13 +800,25 @@ mkdir my-qa && cd my-qa
 sa-qa init --spec-dir ../my-spec
 ```
 
-## 範例專案（完整產出與衝突示範）
+## 範例專案（完整產出、多語系 i18n 與衝突示範）
 
-想直接看實際產出的完整規格與衝突攔截範例，可參考 [`examples/basic-login/`](examples/basic-login/)：
-- 已審核需求範例：[`examples/basic-login/project/REQ-001-user-login/`](examples/basic-login/project/REQ-001-user-login/)（可切換至 `examples/basic-login` 執行 `sa-spec check --strict --json` 或 `sa-spec impact --json` 實測）。
-- 衝突攔截示範：[`examples/basic-login/CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)。
+想直接看實際產出的完整規格、跨語系範例與衝突攔截示範，可參考 [`examples/`](examples/)：
+- **繁體中文旗艦完整模擬**：[`examples/basic-login/`](examples/basic-login/)
+  - 已審核需求（含 Jira 外部連結）：[`examples/basic-login/project/REQ-001-user-login/`](examples/basic-login/project/REQ-001-user-login/)
+  - 衝突攔截示範（`passwordless-login` 草稿）：[`examples/basic-login/CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)
+  - 棄用備份與遷移指引：[`examples/basic-login/project/_deprecated/REQ-002-legacy-cookie-auth/`](examples/basic-login/project/_deprecated/REQ-002-legacy-cookie-auth/)
+  - 自動生成關聯表、欄位快照與客製規則：[`refs.md`](examples/basic-login/project/refs.md)、[`master-schema.md`](examples/basic-login/project/master-schema.md)、[`.sa-spec/rules/company-security.md`](examples/basic-login/.sa-spec/rules/company-security.md)（可切換至 `examples/basic-login` 執行 `sa-spec check --strict --json`、`sa-spec impact --json` 或 `sa-spec map --json` 實測）。
+- **其他 4 種支援語系完整範例（皆通過 `sa-spec check --strict`）**：
+  - English (`en`)：[`examples/i18n/en/`](examples/i18n/en/)
+  - 简体中文 (`zh-CN`)：[`examples/i18n/zh-CN/`](examples/i18n/zh-CN/)
+  - 日本語 (`ja`)：[`examples/i18n/ja/`](examples/i18n/ja/)
+  - 한국어 (`ko`)：[`examples/i18n/ko/`](examples/i18n/ko/)
 
 ## 更新紀錄
+
+### v0.2.16
+- **選配 MCP 專案管理串接、反過度設計規則 (`simplicity`) 與全語系 i18n 範例**：
+  - `scp` / `scc` / `scd` / `scr` 支援選配 Jira / Trello / Linear / GitHub Issue MCP 協作，且 `reindex` / `finalize` 自動將 `srs.md` 檔頭外部單號與完整 URL 保留於 `project/index.md`；新增內建規則 `simplicity`（YAGNI）並補齊 `examples/i18n/{en,zh-CN,ja,ko}/` 與升級版 `examples/basic-login/`。
 
 ### v0.2.15
 - **雙向關聯表 (`refs.md`)、`master-schema.md`、`.sa-spec/rules` 與 `@loviusc/sa-qa` 串接文件**：

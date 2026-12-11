@@ -1285,7 +1285,20 @@ function buildIndexRowsForDir(parentDir, existingMap, t) {
       const srsContent = fs.readFileSync(srsPath, "utf8");
       const meta = extractSrsMetadata(srsContent);
       if (meta.title) title = meta.title;
-      if (meta.description) description = meta.description;
+      if (meta.description) {
+        description = meta.description;
+      } else {
+        const strippedPrev = String(description || "")
+          .replace(
+            /^(?:\[[^\]]+\]\(https?:\/\/(?:[^()\s]|\([^()\s]*\))+\)|https?:\/\/\S+)(?:,\s*(?:\[[^\]]+\]\(https?:\/\/(?:[^()\s]|\([^()\s]*\))+\)|https?:\/\/\S+))*\s*/i,
+            ""
+          )
+          .trim();
+        description = strippedPrev || t.tbd;
+      }
+      if (meta.externalRef && !description.includes(meta.externalRef)) {
+        description = description && description !== t.tbd ? `${meta.externalRef} ${description}` : meta.externalRef;
+      }
       if (meta.status) status = meta.status;
     }
 

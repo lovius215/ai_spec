@@ -1,0 +1,12 @@
+@startuml
+title REQ-002 舊版 Cookie Session 登入（已棄用）
+
+actor "一般會員" as User
+participant "Auth API" as API
+database "PostgreSQL" as DB
+
+User -> API : POST /api/v1/auth/legacy-cookie
+API -> DB : INSERT INTO legacy_sessions
+DB --> API : session token
+API --> User : 200 OK (Set-Cookie)
+@enduml

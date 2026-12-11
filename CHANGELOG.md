@@ -1,5 +1,11 @@
 # Changelog (`@loviusc/sa-spec`)
 
+### v0.2.16
+- **選配 MCP 專案管理串接、反過度設計規則 (`simplicity`) 與全語系 i18n 範例專案**：
+  - **選配 MCP 串接與外部單號保留**：於 `propose` (`scp`)、`commit` (`scc`)、`deprecate` (`scd`) 與 `restore` (`scr`) 加入可選的 Jira / Trello / Linear / GitHub Issue MCP 協作指引；`extractSrsMetadata` 新增 `srs.md` 檔頭 `externalRef` 解析（支援多連結、平衡括號 URL 與五語系佔位詞過濾），`reindex` 與 `finalize` 自動將完整可點擊 URL 保留於 `project/index.md` 敘述欄，不受 80 字摘要截斷影響。
+  - **新增內建反過度設計規則 (`simplicity`)**：新增 `templates/rules/simplicity.md`（`sa-spec rules simplicity`），規範 YAGNI、禁止擅自引入未確認基礎設施與最小 API / DB 表面積，並掛載至 `propose` / `analyze` 推薦規則與業務檢查清單。
+  - **旗艦與全 5 語系 i18n 範例補齊**：升級 `examples/basic-login/`（補齊 Jira 外部連結、`_deprecated/`、`refs.md`、`master-schema.md` 與 `.sa-spec/rules/`），並新增 `examples/i18n/{en,zh-CN,ja,ko}/` 完整範例；強化 `extractDeprecationMeta` 支援粗體 Markdown 鍵名解析。
+
 ### v0.2.15
 - **雙向關聯對照表 (`refs.md`)、`master-schema.md`、客製規則與 `@loviusc/sa-qa` 串接說明**：
   - **自動維護關聯對照表與 DB 快照**：自動生成 `project/refs.md` 與 `project/_deprecated/refs.md`（Table / API ↔ 需求雙向對照），並彙整 `project/master-schema.md`（As-Is DB Schema 欄位快照），強化 API 路徑參數正規化與敏感領域去噪。

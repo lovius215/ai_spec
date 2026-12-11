@@ -1,0 +1,22 @@
+@startuml
+title REQ-001 Member Email & Password Login - Sequence Diagram
+
+actor "Member" as User
+participant "Login UI" as Client
+participant "Auth API" as API
+database "PostgreSQL" as DB
+
+User -> Client : Enter Email & password and submit
+Client -> API : POST /api/v1/auth/login
+API -> DB : Query users (email)
+DB --> API : Return user record & status
+alt Credentials valid and status is active
+  API -> DB : Insert login_audit_logs (SUCCESS)
+  API --> Client : 200 OK (JWT accessToken)
+  Client --> User : Redirect to home page
+else Invalid credentials or disabled/locked account
+  API -> DB : Insert login_audit_logs (FAILED)
+  API --> Client : 401 / 403 / 429 Error JSON
+  Client --> User : Display error message
+end
+@enduml

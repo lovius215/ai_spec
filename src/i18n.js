@@ -1211,7 +1211,40 @@ function extractSrsMetadata(srsContent) {
     }
   }
 
-  return { title, description, status };
+  let externalRef = "";
+  const firstSectionIdx = content.search(/^##\s+/m);
+  const headerSlice = (firstSectionIdx >= 0 ? content.slice(0, firstSectionIdx) : content).replace(
+    /^ {0,3}(`{3,}|~{3,})[\s\S]*?^ {0,3}\1\s*$/gm,
+    ""
+  );
+  const refMatch = headerSlice.match(
+    /^(?:[-*>]\s*)?(?:\*\*)?(?:(外部單號|外部連結|外部编号|外部链接|外部チケット|외부\s*티켓|External\s*(?:Ref|Link|Ticket|Issue)|Tracking\s*(?:URL|Link|ID))|(Jira|Trello|Linear|GitHub(?:\s*Issue)?))(?:\*\*)?\s*[：:]\s*(.+)$/im
+  );
+  if (refMatch) {
+    const rawRef = refMatch[3].replace(/\s*\|+\s*$/, "").trim();
+    if (
+      rawRef &&
+      !/^(?:\{\{.+\}\}|-|無|无|なし|없음|none|n\/a|tbd|todo|尚未填寫|待補充|待补充|未記入|未定|미정|請填寫|请填写)[。.]?$/i.test(
+        rawRef
+      )
+    ) {
+      const mdLinks = rawRef.match(/\[[^\]]+\]\(https?:\/\/(?:[^()\s]|\([^()\s]*\))+\)/gi);
+      if (mdLinks && mdLinks.length > 0) {
+        externalRef = mdLinks.join(", ");
+      } else {
+        const bareUrls = rawRef.match(/https?:\/\/(?:[^()\s>]|(?:\([^()\s>]*\)))+/gi);
+        if (bareUrls && bareUrls.length > 0) {
+          externalRef = bareUrls.map((u) => u.replace(/[,.。;]+$/, "")).join(", ");
+        } else if (refMatch[1]) {
+          externalRef = rawRef;
+        } else if (/^(?:[A-Z][A-Z0-9_]*-\d+|#\d+)(?:\s*,\s*(?:[A-Z][A-Z0-9_]*-\d+|#\d+))*$/.test(rawRef)) {
+          externalRef = rawRef;
+        }
+      }
+    }
+  }
+
+  return { title, description, status, externalRef };
 }
 
 const REFS_COPY = {
@@ -1426,17 +1459,17 @@ function extractDeprecationMeta(handoffText = "", historyText = "") {
 
   const hText = String(handoffText || "");
   const dateMatch = hText.match(
-    /^[-*]\s*(?:棄用日期|Deprecated Date|弃用日期|廃止日|폐기일)\s*[：:]\s*(.+)$/im
+    /^[-*]\s*(?:\*\*)?(?:棄用日期|Deprecated Date|弃用日期|廃止日|폐기일)(?:\*\*)?\s*[：:]\s*(.+)$/im
   );
   if (dateMatch) date = dateMatch[1].trim();
 
   const reasonMatch = hText.match(
-    /^[-*]\s*(?:棄用原因|Reason|弃用原因|廃止理由|폐기 사유)\s*[：:]\s*(.+)$/im
+    /^[-*]\s*(?:\*\*)?(?:棄用原因|Reason|弃用原因|廃止理由|폐기 사유)(?:\*\*)?\s*[：:]\s*(.+)$/im
   );
   if (reasonMatch) reason = reasonMatch[1].trim();
 
   const supMatch = hText.match(
-    /^[-*]\s*(?:替代需求|Superseded By|替代需求|代替要件|대체 요구사항)\s*[：:]\s*`?(REQ-\d+)`?/im
+    /^[-*]\s*(?:\*\*)?(?:替代需求|Superseded By|替代需求|代替要件|대체 요구사항)(?:\*\*)?\s*[：:]\s*`?(REQ-\d+)`?/im
   );
   if (supMatch) supersededBy = supMatch[1].toUpperCase();
 

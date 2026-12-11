@@ -23,7 +23,7 @@
 
 在 OpenSpec、Claude Code、OpenAI Codex、Gemini CLI 等代码生成工具介入之前，`sa-spec` 先行厘清需求边界、业务规则、数据模型、API 契约、权限矩阵与验收条件，避免 AI 编码时随心所欲破坏系统架构。
 
-> **完整示例项目**：参考 [`examples/basic-login/`](examples/basic-login/)（包含已审核需求 `REQ-001-user-login`、冲突草稿 `passwordless-login` 与 [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)，可直接运行 `sa-spec check --strict` 与 `sa-spec impact --json` 实测）。
+> **完整示例项目**：参考 [`examples/i18n/zh-CN/`](examples/i18n/zh-CN/) 查看通过 `sa-spec check --strict` 的简体中文完整示例；另可参考 [`examples/basic-login/`](examples/basic-login/)（繁体中文旗舰全流程示范，包含 `REQ-001`、冲突草稿 `passwordless-login`、`_deprecated/`、`refs.md`、`master-schema.md`、`.sa-spec/rules/` 与 [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md)）。其他语系示例：[`en`](examples/i18n/en/)、[`ja`](examples/i18n/ja/)、[`ko`](examples/i18n/ko/)。
 
 日常在终端机只需要 **`sa-spec init`** 与 **`sa-spec upgrade`**，其余操作全部在 AI Chat 中使用以下 **8 个简写**触发：
 
@@ -177,6 +177,19 @@ sa-spec --version
 2. **全项目语言纯粹**：同一项目内所有需求规格必须 100% 使用该语言，不得杂糅。
 3. **技术专有名词保留原生英文**：非英语系模式下，业界公认的成熟技术术语（如 `REST API`, `Webhook`, `JWT`, `OAuth 2.0`, `Payload`, `Idempotency Key`, `Redis` 等）**强制保持原生英文，禁止生硬直译**。
 4. **升级保护**：执行 `sa-spec upgrade` 时自动继承既有项目语言，不打扰用户。
+
+---
+
+## 可选 MCP 项目管理集成（Jira / Trello 等）
+
+`sa-spec` **不强制依赖任何外部项目管理工具**，无需额外配置即可 100% 本地运行；若你的团队使用 **Jira、Trello、Linear 或 GitHub Issues**，且 AI 工具已启用对应的 **MCP Server**（例如 Atlassian 官方 Jira / Trello MCP 或各 AI 工具插件市场），即可直接在对话中无缝协作：
+
+* **提案读取（`scp`）**：直接在对话提供外部单号或链接（如 `scp PROJ-123` 或粘贴 Jira / Trello URL），AI 会通过 MCP 读取工单内容起草，并将来源记于 `srs.md`（支持 `外部编号`、`外部链接`、`External Ref`、`Jira`、`Trello` 等前缀，如 `- 外部编号：[PROJ-123](https://...)`）。
+* **归档与弃用回写（`scc` / `scd`）**：归档或弃用完成后，若 `srs.md` 记录了外部工单，AI 可按指示通过 MCP 将 `handoff.md` 摘要、归档状态或弃用说明写回原工单。
+* **索引保留完整链接**：`sa-spec reindex` 与 `finalize` 会自动从 `srs.md` 提取外部单号与完整 URL 并保留在 `project/index.md` 的描述栏（不受 80 字摘要截断影响），日后可随时点击追溯原单：
+  ```markdown
+  | REQ-001 | OAuth 登录 | [PROJ-123](https://your-org.atlassian.net/browse/PROJ-123) 提供第三方登录流程 | 已归档 | ... |
+  ```
 
 ---
 

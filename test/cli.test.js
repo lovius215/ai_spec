@@ -3479,3 +3479,196 @@ test("#41 Tier-1 upgrades: API path param normalization, sensitive-domain denois
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("#42 externalRef extraction preserves clickable Jira/Trello URLs in index.md across reindex", () => {
+  const { extractSrsMetadata } = require("../src/i18n");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-extref-"));
+  try {
+    const metaJira = extractSrsMetadata(
+      "# SRS: OAuth\n\n- 外部單號：[PROJ-123](https://your-org.atlassian.net/browse/PROJ-123)\n\n## 摘要\n\n支援 Google 與 GitHub OAuth 登入。\n"
+    );
+    assert.equal(metaJira.externalRef, "[PROJ-123](https://your-org.atlassian.net/browse/PROJ-123)");
+
+    const metaTrello = extractSrsMetadata(
+      "# SRS: Card\n\nTrello: https://trello.com/c/abc12345/very-long-card-slug-name\n"
+    );
+    assert.equal(metaTrello.externalRef, "https://trello.com/c/abc12345/very-long-card-slug-name");
+
+    const metaNone = extractSrsMetadata("# SRS: Plain\n\n- 外部單號：無\n");
+    assert.equal(metaNone.externalRef, "");
+
+    const metaBodyProse = extractSrsMetadata(
+      "# SRS: Webhook\n\n```yaml\nJira: enabled\n```\n\n## 功能需求\n\n- Jira: 失敗時重試三次\n"
+    );
+    assert.equal(metaBodyProse.externalRef, "", "body prose and code blocks should not match as externalRef");
+
+    const metaLinear = extractSrsMetadata("# SRS: Linear\n\n- Linear: [ENG-42](https://linear.app/team/issue/ENG-42)\n");
+    assert.equal(metaLinear.externalRef, "[ENG-42](https://linear.app/team/issue/ENG-42)");
+
+    const metaGh = extractSrsMetadata("# SRS: GH\n\nGitHub Issue: https://github.com/org/repo/issues/99\n");
+    assert.equal(metaGh.externalRef, "https://github.com/org/repo/issues/99");
+
+    const metaPlaceholderPeriod = extractSrsMetadata("# SRS: Ph\n\n- 外部單號：待補充。\n");
+    assert.equal(metaPlaceholderPeriod.externalRef, "");
+    assert.equal(extractSrsMetadata("# SRS: Ph2\n\n- 外部單號：未定\n").externalRef, "");
+
+    const metaMulti = extractSrsMetadata(
+      "# SRS: Multi\n\n- 外部單號：[PROJ-123](https://example.com/browse/PROJ-123), [PROJ-456](https://example.com/browse/PROJ-456)\n"
+    );
+    assert.equal(
+      metaMulti.externalRef,
+      "[PROJ-123](https://example.com/browse/PROJ-123), [PROJ-456](https://example.com/browse/PROJ-456)"
+    );
+
+    const metaBalancedParens = extractSrsMetadata(
+      "# SRS: Wiki\n\n- External Ref: [Wiki](https://en.wikipedia.org/wiki/OAuth_(2.0))\n"
+    );
+    assert.equal(metaBalancedParens.externalRef, "[Wiki](https://en.wikipedia.org/wiki/OAuth_(2.0))");
+
+    assert.equal(runCli(tmpDir, ["init", "--lang", "zh-TW"]).status, 0);
+    const reqDir = path.join(tmpDir, "project", "REQ-001-oauth");
+    fs.mkdirSync(reqDir, { recursive: true });
+    const longUrl = "https://your-org.atlassian.net/browse/PROJ-12345?focusedCommentId=9988776655";
+    fs.writeFileSync(
+      path.join(reqDir, "srs.md"),
+      `# 需求規格：OAuth 登入\n\n- 狀態：待確認\n- 外部單號：[PROJ-12345](${longUrl})\n\n## 摘要\n\n提供第三方登入與帳號綁定流程。\n`,
+      "utf8"
+    );
+    const reindexRes = runCli(tmpDir, ["reindex"]);
+    assert.equal(reindexRes.status, 0, reindexRes.stderr + reindexRes.stdout);
+
+    const indexContent = fs.readFileSync(path.join(tmpDir, "project", "index.md"), "utf8");
+    assert.ok(indexContent.includes(`[PROJ-12345](${longUrl})`), "full Jira URL should not be truncated in index.md");
+    assert.ok(indexContent.includes("提供第三方登入與帳號綁定流程。"), "summary should remain intact");
+
+    // Without ## 摘要: changing or removing externalRef should replace/clear cleanly without accumulating old links
+    const req2Dir = path.join(tmpDir, "project", "REQ-002-nosum");
+    fs.mkdirSync(req2Dir, { recursive: true });
+    const srs2Path = path.join(req2Dir, "srs.md");
+    fs.writeFileSync(
+      srs2Path,
+      "# 需求規格：無摘要測試\n\n- 狀態：待確認\n- 外部單號：[PROJ-123](https://example.com/browse/PROJ-123)\n",
+      "utf8"
+    );
+    const getReq2Row = () =>
+      fs
+        .readFileSync(path.join(tmpDir, "project", "index.md"), "utf8")
+        .split("\n")
+        .find((l) => l.startsWith("| REQ-002 |")) || "";
+
+    assert.equal(runCli(tmpDir, ["reindex"]).status, 0);
+    let req2Row = getReq2Row();
+    assert.ok(req2Row.includes("[PROJ-123](https://example.com/browse/PROJ-123)"));
+
+    fs.writeFileSync(
+      srs2Path,
+      "# 需求規格：無摘要測試\n\n- 狀態：待確認\n- 外部單號：[PROJ-456](https://example.com/browse/PROJ-456)\n",
+      "utf8"
+    );
+    assert.equal(runCli(tmpDir, ["reindex"]).status, 0);
+    req2Row = getReq2Row();
+    assert.ok(req2Row.includes("[PROJ-456](https://example.com/browse/PROJ-456)"));
+    assert.ok(!req2Row.includes("PROJ-123"), "old externalRef should be replaced rather than accumulated");
+
+    fs.writeFileSync(srs2Path, "# 需求規格：無摘要測試\n\n- 狀態：待確認\n", "utf8");
+    assert.equal(runCli(tmpDir, ["reindex"]).status, 0);
+    req2Row = getReq2Row();
+    assert.ok(!req2Row.includes("PROJ-456"), "removed externalRef should be cleared on reindex");
+
+    const proposeInst = JSON.parse(runCli(tmpDir, ["instructions", "propose", "--json"]).stdout);
+    assert.match(proposeInst.steps[0], /選配 MCP／外部票券/, "propose should check external ticket before branch/new");
+
+    const commitInst = JSON.parse(runCli(tmpDir, ["instructions", "commit", "--json"]).stdout);
+    const commitMcpStep = commitInst.steps.find((s) => /選配 MCP/.test(s)) || "";
+    assert.match(commitMcpStep, /finalize 會自動將 srs\.md 檔頭的外部連結同步至 project\/index\.md/);
+    assert.doesNotMatch(commitMcpStep, /順帶標註/);
+
+    const restoreInst = JSON.parse(runCli(tmpDir, ["instructions", "restore", "--json"]).stdout);
+    assert.ok(restoreInst.steps.some((s) => /選配 MCP/.test(s)), "restore should include optional MCP guidance");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("#43 flagship basic-login and i18n/{en,zh-CN,ja,ko} examples pass check --strict and include full artifacts", () => {
+  const { detectProjectLanguage } = require("../src/i18n");
+  const examplesRoot = path.resolve(__dirname, "..", "examples");
+  const flagshipDir = path.join(examplesRoot, "basic-login");
+
+  const flagshipCheck = JSON.parse(runCli(flagshipDir, ["check", "--strict", "--json"]).stdout);
+  assert.equal(flagshipCheck.ok, true, JSON.stringify(flagshipCheck.issues));
+  assert.deepEqual(flagshipCheck.issues, []);
+
+  for (const rel of [
+    "project/refs.md",
+    "project/master-schema.md",
+    "project/_deprecated/index.md",
+    "project/_deprecated/refs.md",
+    ".sa-spec/rules/company-security.md"
+  ]) {
+    assert.ok(fs.existsSync(path.join(flagshipDir, rel)), `flagship should contain ${rel}`);
+  }
+  const flagshipIndex = fs.readFileSync(path.join(flagshipDir, "project", "index.md"), "utf8");
+  assert.ok(flagshipIndex.includes("[AUTH-101](https://your-org.atlassian.net/browse/AUTH-101)"));
+  const flagshipDepRefs = fs.readFileSync(path.join(flagshipDir, "project", "_deprecated", "refs.md"), "utf8");
+  assert.ok(flagshipDepRefs.includes("改用 JWT 無狀態認證（REQ-001）"), "_deprecated/refs.md should extract bold deprecation reason");
+  assert.ok(/\bREQ-001\b/.test(flagshipDepRefs), "_deprecated/refs.md should extract superseded-by REQ-001");
+
+  const walkFiles = (root) => {
+    const out = [];
+    for (const e of fs.readdirSync(root, { withFileTypes: true })) {
+      const p = path.join(root, e.name);
+      if (e.isDirectory()) out.push(...walkFiles(p));
+      else out.push(p);
+    }
+    return out;
+  };
+  for (const enFile of walkFiles(path.join(examplesRoot, "i18n", "en"))) {
+    const content = fs.readFileSync(enFile, "utf8");
+    assert.ok(
+      !/[\u3000-\u9FFF\uAC00-\uD7AF\uFF00-\uFFEF]/.test(content),
+      `English example file must not contain CJK or full-width characters: ${enFile}`
+    );
+  }
+
+  for (const code of ["en", "zh-CN", "ja", "ko"]) {
+    const dir = path.join(examplesRoot, "i18n", code);
+    assert.ok(!fs.existsSync(path.join(dir, ".git")), `${code} example must not have nested .git`);
+
+    const detected = detectProjectLanguage(dir);
+    assert.equal(detected.code, code, `expected detected language ${code}`);
+
+    const res = runCli(dir, ["check", "--strict", "--json"]);
+    assert.equal(res.status, 0, `${code}: ${res.stdout + res.stderr}`);
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.ok, true, `${code}: ${JSON.stringify(parsed.issues)}`);
+    assert.deepEqual(parsed.issues, []);
+
+    const indexMd = fs.readFileSync(path.join(dir, "project", "index.md"), "utf8");
+    assert.ok(indexMd.includes("[AUTH-101](https://your-org.atlassian.net/browse/AUTH-101)"), `${code} index.md missing AUTH-101`);
+
+    const refsMd = fs.readFileSync(path.join(dir, "project", "refs.md"), "utf8");
+    const masterSchemaMd = fs.readFileSync(path.join(dir, "project", "master-schema.md"), "utf8");
+    assert.ok(refsMd.includes("users") && refsMd.includes("/api/v1/auth/login"), `${code} refs.md missing users or login API`);
+    assert.ok(masterSchemaMd.includes("users"), `${code} master-schema.md missing users`);
+  }
+});
+
+test("#44 simplicity built-in rule is registered and recommended in propose and analyze", () => {
+  const repoRoot = path.resolve(__dirname, "..");
+
+  const rulesList = JSON.parse(runCli(repoRoot, ["rules", "--list", "--json"]).stdout);
+  assert.ok(rulesList.rules.some((r) => r.name === "simplicity"), "rules --list should include simplicity");
+
+  const simplicityRes = runCli(repoRoot, ["rules", "simplicity"]);
+  assert.equal(simplicityRes.status, 0, simplicityRes.stderr);
+  assert.match(simplicityRes.stdout, /反過度設計規則/);
+  assert.match(simplicityRes.stdout, /YAGNI/);
+
+  const proposeInst = JSON.parse(runCli(repoRoot, ["instructions", "propose", "--json"]).stdout);
+  assert.ok(proposeInst.recommendedRules.includes("simplicity"), "propose should recommend simplicity");
+
+  const analyzeInst = JSON.parse(runCli(repoRoot, ["instructions", "analyze", "--json"]).stdout);
+  assert.ok(analyzeInst.recommendedRules.includes("simplicity"), "analyze should recommend simplicity");
+  assert.ok(analyzeInst.businessChecklist.some((item) => /YAGNI/.test(item)), "analyze checklist should mention YAGNI");
+});

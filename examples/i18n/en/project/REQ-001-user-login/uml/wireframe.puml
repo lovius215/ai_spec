@@ -1,0 +1,11 @@
+@startsalt
+{
+  <b>Member Login</b>
+  ==
+  Email    | "user@example.com        "
+  Password | "****************        "
+  .        | [ Sign In ]
+  --
+  <i>Contact admin to reset password</i>
+}
+@endsalt

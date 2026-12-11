@@ -7,7 +7,7 @@
 本專案採用 `@loviusc/sa-spec` CLI 內建規範架構，**使用者初始化的規格專案目錄內不保留 `skills/` 與 `rules/` 資料夾**，所有完整規則與範本均由全域安裝的 `sa-spec` CLI 動態提供。執行任務前請先執行以下指令取得最新上下文與規範：
 
 - `sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map> [--with-rules] [--json]`：取得目前工作區狀態、該階段執行步驟與完整分析規範。
-- `sa-spec rules [name|all] [--list] [--json]`：讀取內建補充規則（`spec`、`uml-style`、`wireframe`、`db-table`、`estimation`、`system-spec`、`file-style`、`history`、`review`）。
+- `sa-spec rules [name|all] [--list] [--json]`：讀取內建補充規則（`spec`、`simplicity`、`uml-style`、`wireframe`、`db-table`、`estimation`、`system-spec`、`file-style`、`history`、`review`）。
 - `sa-spec templates [name] [--lang <code>] [--list] [--json]`：讀取內建規格範本（`srs`、`openapi`、`db-schema`、`handoff`、`history`、`uml-sequence`、`uml-wireframe`、`system-spec`、`index`）。
 
 # 核心交付物

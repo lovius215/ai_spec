@@ -23,7 +23,7 @@
 
 Before code-generation AI tools (OpenSpec, Claude Code, OpenAI Codex, Gemini CLI, Cursor) start implementation, `sa-spec` clarifies scopes, boundaries, data schemas, API contracts, permission matrices, and acceptance criteria to ensure that subsequent coding proceeds within safe, well-defined boundaries.
 
-> **Example Workspace**: See [`examples/basic-login/`](examples/basic-login/) for a complete approved requirement package (`REQ-001-user-login`) plus an overlapping draft (`passwordless-login`) and [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md) demonstrating live `sa-spec impact --json` collision detection.
+> **Example Workspaces**: See [`examples/i18n/en/`](examples/i18n/en/) for a full English requirement workspace passing `sa-spec check --strict`, and [`examples/basic-login/`](examples/basic-login/) (`zh-TW` flagship showcase) for an approved requirement (`REQ-001-user-login`), an overlapping draft (`passwordless-login`), [`CONFLICT-DEMO.md`](examples/basic-login/CONFLICT-DEMO.md), `_deprecated/`, `refs.md`, `master-schema.md`, and `.sa-spec/rules/`. Additional locale examples: [`zh-CN`](examples/i18n/zh-CN/), [`ja`](examples/i18n/ja/), [`ko`](examples/i18n/ko/).
 
 In daily work, humans only need **`sa-spec init`** and **`sa-spec upgrade`** in the terminal; all other operations are triggered via **8 AI Chat shorthands**:
 
@@ -189,6 +189,19 @@ Please read project/REQ-001-login/handoff.md first as the primary implementation
 Refer to srs.md, uml/, openapi.yaml, and db-schema.md in the same directory for detailed contracts.
 Do not invent unconfirmed roles, APIs, or database columns.
 ```
+
+---
+
+## Optional MCP Integration (Jira / Trello / Issues)
+
+`sa-spec` works **100% standalone** with zero external dependencies or configuration. If your team uses **Jira, Trello, Linear, or GitHub Issues** and your AI client has the corresponding **MCP Server** enabled (e.g., official Atlassian Jira / Trello MCP or IDE plugin marketplaces), you can connect them directly in Chat:
+
+* **Propose from Ticket (`scp`)**: Paste an issue key or URL (e.g., `scp PROJ-123` or a Jira/Trello URL). The AI reads the ticket via MCP and records the reference in `srs.md` (supports prefixes like `External Ref`, `External Link`, `Jira`, `Trello`, e.g., `- External Ref: [PROJ-123](https://...)`).
+* **Sync on Commit / Deprecate (`scc` / `scd`)**: When archiving or deprecating a requirement with an external reference, the AI can post the `handoff.md` summary, status, or deprecation notice back to the ticket via MCP.
+* **Persistent Links in Index**: `sa-spec reindex` and `finalize` automatically preserve the full clickable URL from `srs.md` in `project/index.md` (exempt from the 80-character summary truncation) for long-term traceability:
+  ```markdown
+  | REQ-001 | OAuth Login | [PROJ-123](https://your-org.atlassian.net/browse/PROJ-123) Third-party login flow | Approved | ... |
+  ```
 
 ---
 
