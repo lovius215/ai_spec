@@ -396,7 +396,7 @@ function listProjectRuleEntries(cwd) {
   if (!isExistingDir(customRulesDir)) return [];
   return fs
     .readdirSync(customRulesDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".md"))
+    .filter((entry) => entry.name.toLowerCase().endsWith(".md") && isExistingFile(path.join(customRulesDir, entry.name)))
     .map((entry) => {
       const name = entry.name.replace(/\.md$/i, "");
       const absPath = path.join(customRulesDir, entry.name);
@@ -632,7 +632,10 @@ function runInstructions({ cwd, templatesDir, isSourceRepoFlag, packageVersion, 
     return;
   }
 
-  const stageKey = STAGE_ALIASES[rawStage.toLowerCase()];
+  const normalizedStage = rawStage.toLowerCase();
+  const stageKey = Object.prototype.hasOwnProperty.call(STAGE_ALIASES, normalizedStage)
+    ? STAGE_ALIASES[normalizedStage]
+    : null;
   if (!stageKey) {
     fail(`不支援的階段 "${rawStage}"。可用階段: init (sci), propose (scp), analyze (sca), commit (scc), deprecate (scd), restore (scr), pdf (spd), map (spm)`);
     return;
@@ -893,7 +896,7 @@ function runTemplatesList({ cwd = process.cwd(), templatesDir, args = [], fail }
   let langConfig = detectProjectLanguage(cwd);
   if (langOverride) {
     const normalizedLang = String(langOverride).toLowerCase().trim().replace(/_/g, "-");
-    if (!SUPPORTED_LANGS[normalizedLang]) {
+    if (!Object.prototype.hasOwnProperty.call(SUPPORTED_LANGS, normalizedLang)) {
       fail(`不支援的語言 "${langOverride}"。可用語言: ${Object.values(SUPPORTED_LANGS).map((l) => l.code).join(", ")}`);
       return;
     }

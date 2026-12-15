@@ -23,7 +23,7 @@ if %errorlevel% neq 0 (
 
 set "IS_SOURCE=0"
 if exist "%SCRIPT_DIR%package.json" (
-    findstr /C:"@loviusc/sa-spec" "%SCRIPT_DIR%package.json" >nul 2>&1
+    findstr /R /C:"\"name\"[ \t]*:[ \t]*\"@loviusc/sa-spec\"" "%SCRIPT_DIR%package.json" >nul 2>&1
     if !errorlevel! equ 0 set "IS_SOURCE=1"
 )
 
@@ -58,3 +58,4 @@ if "%IS_SOURCE%"=="1" (
 echo [完成] sa-spec 安裝完成！
 call sa-spec --version 2>nul
 pause
+exit /b 0

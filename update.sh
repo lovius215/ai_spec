@@ -2,7 +2,8 @@
 set -e
 
 PACKAGE_NAME="@loviusc/sa-spec"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_PATH="${BASH_SOURCE[0]:-$0}"
+SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
 
 echo "[sa-spec] 開始更新 (${OSTYPE:-macOS/Linux})..."
 
@@ -11,7 +12,7 @@ if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ -f "${SCRIPT_DIR}/package.json" ] && grep -q '"@loviusc/sa-spec"' "${SCRIPT_DIR}/package.json" 2>/dev/null; then
+if [ -f "${SCRIPT_DIR}/package.json" ] && grep -qE '"name"[[:space:]]*:[[:space:]]*"@loviusc/sa-spec"' "${SCRIPT_DIR}/package.json" 2>/dev/null; then
   echo "[更新] 偵測到 sa-spec 原始碼目錄 (${SCRIPT_DIR})..."
   if [ -d "${SCRIPT_DIR}/.git" ] && command -v git >/dev/null 2>&1; then
     if (cd "${SCRIPT_DIR}" && git remote | grep -q .); then

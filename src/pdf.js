@@ -39,28 +39,95 @@ function encodePlantUml(source) {
   return out;
 }
 
+function decodeBasicEntities(val) {
+  return String(val || "")
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#([0-9]+);?/g, (_, dec) => {
+      const cp = parseInt(dec, 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&colon;/gi, ":")
+    .replace(/&tab;/gi, "\t")
+    .replace(/&newline;/gi, "\n");
+}
+
+function isUnsafeUrlValue(rawUrl) {
+  const normalized = decodeBasicEntities(rawUrl)
+    .replace(/[\u0000-\u0020]+/g, "")
+    .toLowerCase();
+  if (normalized.startsWith("javascript:") || normalized.startsWith("vbscript:")) {
+    return true;
+  }
+  if (normalized.startsWith("data:") && !/^data:image\/(?:png|jpe?g|gif|webp|bmp|avif);/i.test(normalized)) {
+    return true;
+  }
+  return false;
+}
+
 function sanitizeSvg(svg) {
-  return String(svg || "")
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<script\b[^>]*\/>/gi, "")
-    .replace(/<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject>/gi, "")
-    .replace(/<foreignObject\b[^>]*\/>/gi, "")
-    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/((?:xlink:)?href\s*=\s*)(["'])\s*(?:javascript|vbscript|data:text\/html)[\s\S]*?\2/gi, "$1$2#$2")
-    .replace(/((?:xlink:)?href\s*=\s*)(?:javascript|vbscript|data:text\/html)[^\s>]*/gi, '$1"#"');
+  let out = String(svg || "");
+  const dangerTags = ["script", "foreignObject", "iframe", "object", "embed"];
+  let prev = "";
+  while (out !== prev) {
+    prev = out;
+    for (const tag of dangerTags) {
+      out = out
+        .replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}\\s*>`, "gi"), "")
+        .replace(new RegExp(`<${tag}\\b[^>]*\\/?>`, "gi"), "");
+    }
+    out = out
+      .replace(/<(?:animate|set)\b[^>]*\battributeName\s*=\s*["']?\s*(?:xlink:)?href\b[^>]*>[\s\S]*?<\/(?:animate|set)\s*>/gi, "")
+      .replace(/<(?:animate|set)\b[^>]*\battributeName\s*=\s*["']?\s*(?:xlink:)?href\b[^>]*\/?>/gi, "");
+  }
+
+  let prevEvents = "";
+  while (out !== prevEvents) {
+    prevEvents = out;
+    out = out.replace(/(^|[\s/"'])on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, (match, prefix, offset, str) => {
+      const nextChar = str[offset + match.length] || "";
+      if (prefix === '"' || prefix === "'") {
+        return nextChar && !/[\s>/]/.test(nextChar) ? `${prefix} ` : prefix;
+      }
+      return !nextChar || /[\s>/]/.test(nextChar) ? "" : " ";
+    });
+  }
+
+  out = out.replace(
+    /((?:xlink:)?href\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+    (full, prefix, dq, sq, bare) => {
+      const val = dq !== undefined ? dq : sq !== undefined ? sq : bare || "";
+      if (isUnsafeUrlValue(val)) {
+        return `${prefix}"#"`;
+      }
+      return full;
+    }
+  );
+  return out;
 }
 
 function sanitizeUrl(rawUrl) {
   const trimmed = String(rawUrl || "").trim();
-  const normalized = trimmed.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
-  if (
-    normalized.startsWith("javascript:") ||
-    normalized.startsWith("vbscript:") ||
-    normalized.startsWith("data:text/html")
-  ) {
+  if (isUnsafeUrlValue(trimmed)) {
     return "#";
   }
   return trimmed;
+}
+
+function pickPreferredWinBin(stdout) {
+  const lines = String(stdout || "")
+    .trim()
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return "";
+  if (process.platform === "win32") {
+    const preferred = lines.find((l) => /\.(?:exe|cmd|bat)$/i.test(l));
+    return preferred || lines[0];
+  }
+  return lines[0];
 }
 
 function renderPlantUmlToSvg(source, options = {}) {
@@ -70,15 +137,21 @@ function renderPlantUmlToSvg(source, options = {}) {
   const whichCmd = process.platform === "win32" ? "where" : "which";
   const localBin = spawnSync(whichCmd, ["plantuml"], { encoding: "utf8" });
   if (localBin.status === 0 && localBin.stdout.trim()) {
-    const plantumlBin = localBin.stdout.trim().split(/\r?\n/)[0].trim();
-    const res = spawnSync(plantumlBin, ["-tsvg", "-pipe", "-charset", "UTF-8"], {
-      input: source,
-      encoding: "utf8",
-      timeout: 10000,
-      shell: process.platform === "win32" && /\.(?:bat|cmd)$/i.test(plantumlBin)
-    });
+    const plantumlBin = pickPreferredWinBin(localBin.stdout);
+    const isWinBatch = process.platform === "win32" && /\.(?:bat|cmd)$/i.test(plantumlBin);
+    const res = isWinBatch
+      ? spawnSync(
+          process.env.ComSpec || "cmd.exe",
+          ["/d", "/s", "/c", `"${plantumlBin}" -tsvg -pipe -charset UTF-8`],
+          { input: source, encoding: "utf8", timeout: 10000, windowsVerbatimArguments: true }
+        )
+      : spawnSync(plantumlBin, ["-tsvg", "-pipe", "-charset", "UTF-8"], {
+          input: source,
+          encoding: "utf8",
+          timeout: 10000
+        });
     if (res.status === 0 && res.stdout && res.stdout.includes("<svg")) {
-      const svgMatch = res.stdout.match(/<svg[\s\S]*<\/svg>/i);
+      const svgMatch = res.stdout.match(/<svg\b[\s\S]*?<\/svg>/i);
       if (svgMatch) return sanitizeSvg(svgMatch[0]);
     }
   }
@@ -94,12 +167,12 @@ function renderPlantUmlToSvg(source, options = {}) {
   }
   const baseUrl = (customServer || "https://www.plantuml.com/plantuml").replace(/\/+$/, "");
   const encoded = encodePlantUml(source);
-  const curlRes = spawnSync("curl", ["-fsSL", "--max-time", "4", `${baseUrl}/svg/${encoded}`], {
+  const curlRes = spawnSync("curl", ["-fsSL", "--max-time", "4", "--", `${baseUrl}/svg/${encoded}`], {
     encoding: "utf8",
     timeout: 5000
   });
   if (curlRes.status === 0 && curlRes.stdout && curlRes.stdout.includes("<svg")) {
-    const svgMatch = curlRes.stdout.match(/<svg[\s\S]*<\/svg>/i);
+    const svgMatch = curlRes.stdout.match(/<svg\b[\s\S]*?<\/svg>/i);
     if (svgMatch) return sanitizeSvg(svgMatch[0]);
   }
 
@@ -137,30 +210,37 @@ function parseInline(text) {
     return `\x00TOK_${idx}\x00`;
   };
 
-  let processed = String(text).replace(/(`+)([\s\S]+?)\1/g, (_, ticks, code) => {
-    const cleaned = ticks.length > 1 && /^ [\s\S]* $/.test(code) ? code.slice(1, -1) : code;
-    return holdToken(`<code>${escapeHtml(cleaned)}</code>`);
-  });
+  let processed = String(text)
+    .replace(/\x00/g, "")
+    .replace(/(`+)([\s\S]+?)\1/g, (_, ticks, code) => {
+      const cleaned = ticks.length > 1 && /^ [\s\S]* $/.test(code) ? code.slice(1, -1) : code;
+      return holdToken(`<code>${escapeHtml(cleaned)}</code>`);
+    });
 
   processed = processed.replace(/<!--[\s\S]*?-->/g, "");
   processed = processed.replace(/<br\s*\/?>/gi, "\x00BR\x00");
   processed = escapeHtml(processed);
   processed = processed.replace(/\x00BR\x00/g, "<br/>");
 
-  // Images: ![alt](src) - protect attributes before style formatting (supports balanced parens in URLs)
-  processed = processed.replace(/!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)/g, (_, alt, src) => {
+  // Images: ![alt](src) - disallow \x00 tokens inside attributes to prevent HTML attribute breakout
+  processed = processed.replace(/!\[([^\x00\]]*)\]\(((?:[^()\x00]|\([^()\x00]*\))+)\)/g, (_, alt, src) => {
     return holdToken(`<img alt="${alt}" src="${sanitizeUrl(src)}" style="max-width:100%;" />`);
   });
 
-  // Links: [text](url) - format link text only, protect href from __ / * replacement (supports balanced parens in URLs)
-  processed = processed.replace(/\[([^\]]+)\]\(((?:[^()]|\([^()]*\))+)\)/g, (_, label, href) => {
+  // Links: [text](url) - format link text only, disallow \x00 tokens inside href
+  processed = processed.replace(/\[([^\]]+)\]\(((?:[^()\x00]|\([^()\x00]*\))+)\)/g, (_, label, href) => {
     return holdToken(`<a href="${sanitizeUrl(href)}">${formatInlineStyles(label)}</a>`);
   });
 
   processed = formatInlineStyles(processed);
 
-  while (/\x00TOK_(\d+)\x00/.test(processed)) {
-    processed = processed.replace(/\x00TOK_(\d+)\x00/g, (_, idx) => tokens[Number(idx)]);
+  let passes = 0;
+  while (/\x00TOK_(\d+)\x00/.test(processed) && passes < 10) {
+    processed = processed.replace(/\x00TOK_(\d+)\x00/g, (match, idx) => {
+      const val = tokens[Number(idx)];
+      return val !== undefined ? val : match;
+    });
+    passes += 1;
   }
   return processed;
 }
@@ -179,7 +259,7 @@ function parseTableRow(line) {
 function isTableSeparator(line) {
   if (!line || !line.includes("|")) return false;
   const cells = parseTableRow(line);
-  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+  return cells.length > 0 && cells.every((c) => /^:?-+:?$/.test(c));
 }
 
 function getTableAlignments(sepLine) {
@@ -220,7 +300,7 @@ function pushAfterCommentParagraph(out, closingLine) {
 }
 
 function markdownToHtmlBody(markdown, options = {}) {
-  const lines = String(markdown).replace(/\r\n/g, "\n").split("\n");
+  const lines = String(markdown).replace(/\r\n?/g, "\n").split("\n");
   const out = [];
   let i = 0;
 
@@ -263,7 +343,7 @@ function markdownToHtmlBody(markdown, options = {}) {
     if (fenceMatch) {
       const { fence, lang } = fenceMatch;
       const codeLines = [];
-      const closeFenceRegex = new RegExp(`^\\s*${fence[0]}{${fence.length},}\\s*$`);
+      const closeFenceRegex = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`);
       i++;
       while (i < lines.length && !closeFenceRegex.test(lines[i])) {
         codeLines.push(lines[i]);
@@ -455,10 +535,16 @@ function markdownToHtmlBody(markdown, options = {}) {
 function buildHtmlDocument(title, markdownContent, options = {}) {
   const bodyHtml = markdownToHtmlBody(markdownContent, options);
   const htmlLang = options.lang || "zh-TW";
+  let baseTag = "";
+  if (!options.htmlOnly && options.baseDir) {
+    const resolvedDir = path.resolve(options.baseDir);
+    const dirHref = pathToFileURL(resolvedDir.endsWith(path.sep) ? resolvedDir : `${resolvedDir}${path.sep}`).href;
+    baseTag = `\n  <base href="${escapeHtml(dirHref)}" />`;
+  }
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(htmlLang)}">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="UTF-8" />${baseTag}
   <title>${escapeHtml(title)}</title>
   <style>
     @page {
@@ -675,7 +761,7 @@ function findHeadlessBrowser(customBrowserPath) {
     candidates.push(
       path.join(programFiles, "Google\\Chrome\\Application\\chrome.exe"),
       path.join(programFilesX86, "Google\\Chrome\\Application\\chrome.exe"),
-      path.join(localAppData, "Google\\Chrome\\Application\\chrome.exe"),
+      ...(localAppData ? [path.join(localAppData, "Google\\Chrome\\Application\\chrome.exe")] : []),
       path.join(programFiles, "Microsoft\\Edge\\Application\\msedge.exe"),
       path.join(programFilesX86, "Microsoft\\Edge\\Application\\msedge.exe"),
       path.join(programFiles, "BraveSoftware\\Brave-Browser\\Application\\brave.exe")
@@ -698,7 +784,7 @@ function findHeadlessBrowser(customBrowserPath) {
   }
 
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       return candidate;
     }
   }
@@ -729,9 +815,9 @@ function renderHtmlToPdf(htmlContent, outputPdfPath, customBrowserPath) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-spec-pdf-"));
   const tmpHtmlPath = path.join(tmpDir, "spec.html");
   const tmpPdfPath = path.join(tmpDir, "output.pdf");
-  fs.writeFileSync(tmpHtmlPath, htmlContent, "utf8");
 
   try {
+    fs.writeFileSync(tmpHtmlPath, htmlContent, "utf8");
     if (browser) {
       const fileUrl = pathToFileURL(tmpHtmlPath).href;
       const profileDir = path.join(tmpDir, "profile");
@@ -773,7 +859,7 @@ function renderHtmlToPdf(htmlContent, outputPdfPath, customBrowserPath) {
     const whichCmd = process.platform === "win32" ? "where" : "which";
     const wkWhich = spawnSync(whichCmd, ["wkhtmltopdf"], { encoding: "utf8" });
     if (wkWhich.status === 0 && wkWhich.stdout.trim()) {
-      const wkBin = wkWhich.stdout.trim().split(/\r?\n/)[0].trim();
+      const wkBin = pickPreferredWinBin(wkWhich.stdout);
       const wkRes = spawnSync(wkBin, ["--enable-local-file-access", tmpHtmlPath, tmpPdfPath], {
         encoding: "utf8",
         timeout: 30000
@@ -802,11 +888,11 @@ function detectPdfEnvironment() {
   const whichCmd = process.platform === "win32" ? "where" : "which";
   const wkWhich = spawnSync(whichCmd, ["wkhtmltopdf"], { encoding: "utf8" });
   const wkhtmltopdf = wkWhich.status === 0 && wkWhich.stdout.trim()
-    ? wkWhich.stdout.trim().split(/\r?\n/)[0].trim()
+    ? pickPreferredWinBin(wkWhich.stdout)
     : null;
   const pumlWhich = spawnSync(whichCmd, ["plantuml"], { encoding: "utf8" });
   const plantuml = pumlWhich.status === 0 && pumlWhich.stdout.trim()
-    ? pumlWhich.stdout.trim().split(/\r?\n/)[0].trim()
+    ? pickPreferredWinBin(pumlWhich.stdout)
     : null;
   return { browser, wkhtmltopdf, plantuml };
 }
@@ -835,7 +921,7 @@ function convertMarkdownFileToPdf(mdFilePath, outputPdfPath, customBrowserPath, 
   const targetOut = outputPdfPath
     ? path.resolve(outputPdfPath)
     : path.join(path.dirname(absMdPath), `${title}${defaultExt}`);
-  const html = buildHtmlDocument(title, content, options);
+  const html = buildHtmlDocument(title, content, { baseDir: path.dirname(absMdPath), ...options });
   if (options.htmlOnly) {
     return renderHtmlToFile(html, targetOut);
   }

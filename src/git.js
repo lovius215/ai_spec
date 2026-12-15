@@ -89,6 +89,11 @@ function getCurrentBranch(cwd) {
     const b = res.stdout.trim();
     return b === "HEAD" ? null : b;
   }
+  const sym = spawnSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd, encoding: "utf8" });
+  if (sym.status === 0) {
+    const b = sym.stdout.trim();
+    return b || null;
+  }
   return null;
 }
 
@@ -100,8 +105,11 @@ function scanTreeDirsForMaxReqId(cwd, ref, currentMax, excludeDirName = null) {
   });
   if (lsRes.status === 0 && lsRes.stdout) {
     for (const line of lsRes.stdout.split("\n")) {
-      const base = path.basename(line.trim());
-      if (excludeDirName && base === excludeDirName) continue;
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const isDeprecatedEntry = trimmed.startsWith("project/_deprecated/");
+      const base = path.basename(trimmed);
+      if (!isDeprecatedEntry && excludeDirName && base === excludeDirName) continue;
       const m = base.match(/^REQ-(\d+)(?:-|$)/i);
       if (m) {
         const num = parseInt(m[1], 10);
@@ -115,10 +123,13 @@ function scanTreeDirsForMaxReqId(cwd, ref, currentMax, excludeDirName = null) {
 function getLatestMaxReqId(cwd, projectDir, mainBranch, remoteName = "origin", excludeDirName = null) {
   let maxIdNum = 0;
 
-  for (const scanDir of [projectDir, path.join(projectDir, "_deprecated")]) {
+  for (const [scanDir, allowExclude] of [
+    [projectDir, true],
+    [path.join(projectDir, "_deprecated"), false]
+  ]) {
     if (fs.existsSync(scanDir) && fs.statSync(scanDir).isDirectory()) {
       for (const entry of fs.readdirSync(scanDir, { withFileTypes: true })) {
-        if (excludeDirName && entry.name === excludeDirName) continue;
+        if (allowExclude && excludeDirName && entry.name === excludeDirName) continue;
         if (entry.isDirectory()) {
           const m = entry.name.match(/^REQ-(\d+)(?:-|$)/i);
           if (m) {
@@ -130,10 +141,24 @@ function getLatestMaxReqId(cwd, projectDir, mainBranch, remoteName = "origin", e
     }
   }
 
+  const currentBranch = getCurrentBranch(cwd);
+  const currentRemoteRef = remoteName && currentBranch ? `${remoteName}/${currentBranch}` : null;
+
   if (mainBranch) {
-    maxIdNum = scanTreeDirsForMaxReqId(cwd, mainBranch, maxIdNum, excludeDirName);
+    maxIdNum = scanTreeDirsForMaxReqId(
+      cwd,
+      mainBranch,
+      maxIdNum,
+      mainBranch === currentBranch ? excludeDirName : null
+    );
     if (remoteName) {
-      maxIdNum = scanTreeDirsForMaxReqId(cwd, `${remoteName}/${mainBranch}`, maxIdNum, excludeDirName);
+      const remoteMainRef = `${remoteName}/${mainBranch}`;
+      maxIdNum = scanTreeDirsForMaxReqId(
+        cwd,
+        remoteMainRef,
+        maxIdNum,
+        remoteMainRef === currentRemoteRef ? excludeDirName : null
+      );
     }
   }
 
@@ -146,7 +171,10 @@ function getLatestMaxReqId(cwd, projectDir, mainBranch, remoteName = "origin", e
     for (const rawRef of refsRes.stdout.split("\n")) {
       const ref = rawRef.trim();
       if (!ref || (remoteName && ref === `${remoteName}/HEAD`)) continue;
-      maxIdNum = scanTreeDirsForMaxReqId(cwd, ref, maxIdNum, excludeDirName);
+      const shouldExclude = Boolean(
+        excludeDirName && (ref === currentBranch || (currentRemoteRef && ref === currentRemoteRef))
+      );
+      maxIdNum = scanTreeDirsForMaxReqId(cwd, ref, maxIdNum, shouldExclude ? excludeDirName : null);
     }
   }
 
@@ -176,9 +204,9 @@ function remoteBranchHasReqId(cwd, remote, mainBranch, reqId) {
   });
 }
 
-function branchHasExactReqDir(cwd, ref, dirName) {
+function branchHasExactReqDir(cwd, ref, dirName, subdir = "project/") {
   if (!ref || !dirName) return false;
-  const lsRes = spawnSync("git", ["ls-tree", "-d", "--name-only", ref, "project/", "project/_deprecated/"], {
+  const lsRes = spawnSync("git", ["ls-tree", "-d", "--name-only", ref, subdir], {
     cwd,
     encoding: "utf8"
   });
@@ -189,13 +217,33 @@ function branchHasExactReqDir(cwd, ref, dirName) {
 
 function mainBranchHasSameReqDir(cwd, mainBranch, remoteName, dirName) {
   if (!mainBranch || !dirName) return false;
+  const refs = [];
   if (remoteName) {
     fetchRemote(cwd, remoteName);
-    if (branchHasExactReqDir(cwd, `${remoteName}/${mainBranch}`, dirName)) {
+    refs.push(`${remoteName}/${mainBranch}`);
+  }
+  refs.push(mainBranch);
+
+  for (const ref of refs) {
+    if (branchHasExactReqDir(cwd, ref, dirName, "project/")) {
       return true;
     }
   }
-  return branchHasExactReqDir(cwd, mainBranch, dirName);
+
+  // Allow PR-mode restore: if main/_deprecated has dirName AND this branch removed it from _deprecated after branching from a commit that already had it
+  const localDepExists = fs.existsSync(path.join(cwd, "project", "_deprecated", dirName));
+  if (!localDepExists) {
+    for (const ref of refs) {
+      if (branchHasExactReqDir(cwd, ref, dirName, "project/_deprecated/")) {
+        const mbRes = spawnSync("git", ["merge-base", "HEAD", ref], { cwd, encoding: "utf8" });
+        const mergeBase = mbRes.status === 0 ? mbRes.stdout.trim() : "";
+        if (mergeBase && branchHasExactReqDir(cwd, mergeBase, dirName, "project/_deprecated/")) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 function deleteFeatureBranch(cwd, branch, remote = null) {

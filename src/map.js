@@ -28,7 +28,7 @@ const SENSITIVE_DOMAIN_RULES = [
     key: "auth",
     score: 15,
     label: "認證與權限控制",
-    pattern: /\b(?:jwt|oauth2?|rbac|acl|password_hash|session|token|auth(?:entication|orization)?)\b|登入|認證|認証|인증|權限|权限|権限|권한|密碼|密码/i
+    pattern: /\b(?:jwt|oauth2?|rbac|acl|password_hash|session|token|auth(?:entication|orization)?)\b|登入|登录|認證|认证|認証|인증|權限|权限|権限|권한|密碼|密码/i
   },
   {
     key: "payment",
@@ -40,7 +40,7 @@ const SENSITIVE_DOMAIN_RULES = [
     key: "pii",
     score: 15,
     label: "個資與資安合規 (PII)",
-    pattern: /\b(?:pii|gdpr|ssn|credit_card|encrypt(?:ion|ed)?|masking|privacy)\b|個資|个资|個人資料|身分證|身份证|信用卡|加密|個人情報|개인정보/i
+    pattern: /\b(?:pii|gdpr|ssn|credit_card|encrypt(?:ion|ed)?|masking|privacy)\b|個資|个资|個人資料|个人资料|身分證|身份证|信用卡|加密|個人情報|개인정보/i
   },
   {
     key: "destructive",
@@ -65,7 +65,7 @@ function matchSensitiveDomains(texts) {
       String(raw)
         .replace(/<!--\s*sa-spec:deprecation-handoff:start\s*-->[\s\S]*?<!--\s*sa-spec:deprecation-handoff:end\s*-->/g, "")
         .replace(
-          /^##\s+(?:[\d.]+\s+)?(?:不要開發什麼|非目標|不包含|不涵蓋|不要开发什么|非目标|対象外|非スコープ|범위 외|Out\s+of\s+Scope|Non-?Goals?|What\s+Not\s+to\s+Build)(?=$|[\s：:（(])[^\n]*\n[\s\S]*?(?=^##\s|(?![\s\S]))/gim,
+          /^##\s+(?:[\d.]+\s+)?(?:不要開發什麼|非目標|不包含|不涵蓋|不要开发什么|非目标|対象外|実装対象外|非スコープ|범위 외|제외 범위|Out\s+of\s+Scope|Non-?Goals?|What\s+Not\s+to\s+Build)(?=$|[\s：:（(])[^\n]*\n[\s\S]*?(?=^##\s|(?![\s\S]))/gim,
           ""
         )
         .replace(
@@ -109,7 +109,23 @@ const NON_TABLE_FK_WORDS = new Set([
   "timestamptz",
   "date",
   "fk",
-  "pk"
+  "pk",
+  "char",
+  "nchar",
+  "nvarchar",
+  "decimal",
+  "numeric",
+  "enum",
+  "datetime",
+  "tinyint",
+  "smallint",
+  "varbinary",
+  "binary",
+  "float",
+  "double",
+  "bit",
+  "year",
+  "time"
 ]);
 
 function extractForeignKeys(dbText) {
@@ -119,11 +135,11 @@ function extractForeignKeys(dbText) {
     const line = rawLine.trim();
     if (!line) continue;
     // SQL: REFERENCES [schema.]table_name
-    for (const m of line.matchAll(/\bREFERENCES\s+(?:[a-zA-Z_][a-zA-Z0-9_]*\.)?[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?/gi)) {
+    for (const m of line.matchAll(/\bREFERENCES\s+(?:[`"']?[a-zA-Z_][a-zA-Z0-9_]*[`"']?\.)?[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?/gi)) {
       fks.add(m[1]);
     }
     // Markdown FK notes: "FK -> users.id", "FK: users(id)", "外鍵：users.id"
-    for (const m of line.matchAll(/(?:\bFK\b|Foreign\s+Key|外鍵|外键)\s*(?:[:：]|->|→)\s*[`"']?([a-zA-Z_][a-zA-Z0-9_]*)(?:\.[a-zA-Z0-9_]+|\([^)]*\))?[`"']?/gi)) {
+    for (const m of line.matchAll(/(?:\bFK\b|Foreign\s+Key|外鍵|外键|外部キー|외래\s*키)\s*(?:[:：]|->|→)\s*[`"']?([a-zA-Z_][a-zA-Z0-9_]*)(?:\.[a-zA-Z0-9_]+|\([^)]*\))?[`"']?/gi)) {
       const tbl = m[1];
       if (!NON_TABLE_FK_WORDS.has(tbl.toLowerCase())) {
         fks.add(tbl);
@@ -136,9 +152,9 @@ function extractForeignKeys(dbText) {
         .replace(/\|$/, "")
         .split("|")
         .map((c) => c.trim());
-      if (cells.some((c) => /^(?:FK|Foreign\s*Key|外鍵|外键)$/i.test(c))) {
+      if (cells.some((c) => /^(?:FK|Foreign\s*Key|外鍵|外键|外部キー|외래\s*키)$/i.test(c))) {
         for (const cell of cells) {
-          if (/^(?:FK|Foreign\s*Key|外鍵|外键)$/i.test(cell)) continue;
+          if (/^(?:FK|Foreign\s*Key|外鍵|外键|外部キー|외래\s*키)$/i.test(cell)) continue;
           for (const m of cell.matchAll(/[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?\s*(?:\.[a-zA-Z0-9_]+|\([^)]*\))/g)) {
             const tbl = m[1];
             if (!NON_TABLE_FK_WORDS.has(tbl.toLowerCase())) {
@@ -583,12 +599,10 @@ function queryFocusBlastRadius(riskMap, rawTarget) {
 
   // 1. Exact Requirement ID or exact dir match (e.g. REQ-001, REQ-001-auth, passwordless-login)
   if (!forcedType || forcedType === "req") {
-    const exactReq = riskMap.requirements.find(
-      (r) =>
-        r.dir.toLowerCase() === qLower ||
-        r.id.toLowerCase() === qLower ||
-        (qNormReq && r.id === qNormReq)
-    );
+    const isBareReqId = /^REQ-\d+$/i.test(effectiveQuery);
+    const exactReq =
+      riskMap.requirements.find((r) => r.dir.toLowerCase() === qLower || r.id.toLowerCase() === qLower) ||
+      (isBareReqId && qNormReq ? riskMap.requirements.find((r) => r.id === qNormReq) : null);
     if (exactReq) return buildReqResult(exactReq);
   }
 
@@ -1055,8 +1069,14 @@ function buildMindmapPlantUml(riskMap) {
 
 function buildInteractiveRiskMapHtml(riskMap) {
   const ui = getMapUiCopy(riskMap.lang);
-  const safeDataJson = JSON.stringify(riskMap).replace(/<\//g, "<\\/");
-  const safeUiJson = JSON.stringify(ui).replace(/<\//g, "<\\/");
+  const safeJson = (obj) =>
+    JSON.stringify(obj)
+      .replace(/</g, "\\u003c")
+      .replace(/>/g, "\\u003e")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+  const safeDataJson = safeJson(riskMap);
+  const safeUiJson = safeJson(ui);
   const title = `${riskMap.projectName} — ${ui.htmlTitleSuffix}`;
 
   return `<!DOCTYPE html>
@@ -1219,14 +1239,18 @@ function buildInteractiveRiskMapHtml(riskMap) {
     });
 
     function getHighlightSet(id) {
-      if (!id) return null;
+      if (!id || id === "__ROOT__") return null;
       const set = new Set([id]);
       const n = nodeMap.get(id);
       if (!n) return set;
       if (n.kind === "req") {
         n.data.directNeighbors.forEach((d) => set.add(d));
         n.data.indirectNeighbors.forEach((x) => set.add(x.dir));
-        hubs.forEach((h) => { if (h.dirs.includes(id)) set.add(h.id); });
+        hubs.forEach((h) => {
+          if (h.dirs.includes(id) || h.dirs.filter((d) => set.has(d)).length >= 2) {
+            set.add(h.id);
+          }
+        });
       } else if (n.kind === "table" || n.kind === "api") {
         n.dirs.forEach((d) => {
           set.add(d);

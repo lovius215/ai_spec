@@ -442,15 +442,25 @@ function detectProjectLanguage(cwd) {
     if (match) {
       const val = match[1].trim().replace(/^[`*]+|[`*]+$/g, "").trim();
       const valNormalized = val.toLowerCase().replace(/_/g, "-");
-      for (const key of Object.keys(SUPPORTED_LANGS)) {
-        const cfg = SUPPORTED_LANGS[key];
+      const langs = Object.entries(SUPPORTED_LANGS);
+      const langsOrdered = [
+        ...langs.filter(([key]) => key !== "en"),
+        ...langs.filter(([key]) => key === "en"),
+      ];
+      for (const [key, cfg] of langsOrdered) {
+        const leadingCode = new RegExp(`^${key}(?=$|[^a-z0-9-])`, "i");
+        if (valNormalized === key || val.includes(cfg.label) || leadingCode.test(valNormalized)) {
+          return cfg;
+        }
+      }
+      for (const [, cfg] of langsOrdered) {
+        if (val.includes(cfg.name)) {
+          return cfg;
+        }
+      }
+      for (const [key, cfg] of langsOrdered) {
         const keyBoundary = new RegExp(`(?:^|[^a-z0-9-])${key}(?:$|[^a-z0-9-])`, "i");
-        if (
-          valNormalized === key ||
-          val.includes(cfg.label) ||
-          val.includes(cfg.name) ||
-          keyBoundary.test(valNormalized)
-        ) {
+        if (keyBoundary.test(valNormalized)) {
           return cfg;
         }
       }
@@ -517,7 +527,7 @@ function stampSpecVersionInContent(content, version, langCode = "zh-TW") {
 const INDEX_HEADER_KEYWORDS = ["編號", "编号", "番号", "번호", "id"];
 
 function escapeIndexCell(value) {
-  return String(value ?? "").replace(/\|/g, "\\|");
+  return String(value ?? "").replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
 }
 
 function splitIndexCells(line) {
@@ -531,14 +541,14 @@ function splitIndexCells(line) {
 }
 
 function parseIndexRows(content) {
-  return content
-    .split("\n")
+  return String(content || "")
+    .split(/\r?\n/)
     .filter((line) => {
       const trimmed = line.trim();
       if (!trimmed.startsWith("|")) return false;
-      if (/^\|(?:\s*:?-{2,}:?\s*\|)+\s*$/.test(trimmed)) return false;
+      if (/^\|(?:\s*:?-{1,}:?\s*\|)+\s*$/.test(trimmed)) return false;
       const cols = splitIndexCells(trimmed)
-        .map((c) => c.toLowerCase())
+        .map((c) => c.replace(/^[*_`]+|[*_`]+$/g, "").trim().toLowerCase())
         .filter(Boolean);
       if (cols.length > 0 && INDEX_HEADER_KEYWORDS.some((kw) => cols[0] === kw.toLowerCase())) {
         return false;
@@ -679,7 +689,7 @@ function stripDeprecatedHandoffSection(content) {
   const escapedStart = DEPRECATION_HANDOFF_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const escapedEnd = DEPRECATION_HANDOFF_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return String(content || "").replace(
-    new RegExp(`\\n*${escapedStart}[\\s\\S]*?${escapedEnd}\\n*`, "g"),
+    new RegExp(`(?:\\r?\\n)*${escapedStart}[\\s\\S]*?${escapedEnd}(?:\\r?\\n)*`, "g"),
     "\n"
   );
 }
@@ -1148,17 +1158,29 @@ const AGENTS_LOCALIZED = {
 
 function buildLocalizedAgentsMarkdown(langCode, templatesDir) {
   const key = normalizeLangKey(langCode);
+  const resolvedTemplatesDir = templatesDir || path.join(__dirname, "..", "templates");
   if (key === "en") {
-    const enPath = templatesDir ? path.join(templatesDir, "AGENTS.en.md") : "";
-    if (enPath && fs.existsSync(enPath)) {
+    const enPath = path.join(resolvedTemplatesDir, "AGENTS.en.md");
+    if (fs.existsSync(enPath)) {
       return fs.readFileSync(enPath, "utf8");
     }
+    return [
+      "# Role",
+      "",
+      "You are a senior system analysis collaborator responsible for turning requirement ideas into verifiable, archivable, and auditable engineering specifications.",
+      "",
+      "## Specification Loading",
+      "- `sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map> [--with-rules] [--json]`",
+      "- `sa-spec rules [name|all] [--list] [--json]`",
+      "- `sa-spec templates [name] [--lang <code>] [--list] [--json]`",
+      ""
+    ].join("\n");
   }
   if (AGENTS_LOCALIZED[key]) {
     return AGENTS_LOCALIZED[key];
   }
-  const twPath = templatesDir ? path.join(templatesDir, "AGENTS.md") : "";
-  if (twPath && fs.existsSync(twPath)) {
+  const twPath = path.join(resolvedTemplatesDir, "AGENTS.md");
+  if (fs.existsSync(twPath)) {
     return fs.readFileSync(twPath, "utf8");
   }
   return AGENTS_LOCALIZED["zh-cn"];
@@ -1187,7 +1209,7 @@ function extractSrsMetadata(srsContent) {
 
   let description = "";
   const summaryMatch = content.match(
-    /^##\s+(?:[\d.]+\s+)?(?:摘要|Summary|概要|요약)(?=$|[\s：:])[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/im
+    /^##\s+(?:[\d.]+\s+)?(?:摘要|Summary|概要|요약)(?=$|[\s：:（(])[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/im
   );
   if (summaryMatch) {
     const lines = summaryMatch[1].split(/\r?\n/);
@@ -1218,10 +1240,10 @@ function extractSrsMetadata(srsContent) {
     ""
   );
   const refMatch = headerSlice.match(
-    /^(?:[-*>]\s*)?(?:\*\*)?(?:(外部單號|外部連結|外部编号|外部链接|外部チケット|외부\s*티켓|External\s*(?:Ref|Link|Ticket|Issue)|Tracking\s*(?:URL|Link|ID))|(Jira|Trello|Linear|GitHub(?:\s*Issue)?))(?:\*\*)?\s*[：:]\s*(.+)$/im
+    /^(?:[-*>]\s*)?(?:\*\*)?(?:(外部單號|外部連結|外部编号|外部链接|外部チケット|외부\s*티켓|External\s*(?:Ref|Link|Ticket|Issue)|Tracking\s*(?:URL|Link|ID))|(Jira|Trello|Linear|GitHub(?:\s*Issue)?))(?:\*\*)?\s*[：:]\*{0,2}\s*(.+)$/im
   );
   if (refMatch) {
-    const rawRef = refMatch[3].replace(/\s*\|+\s*$/, "").trim();
+    const rawRef = refMatch[3].replace(/\s*\|+\s*$/, "").replace(/^[`*]+|[`*]+$/g, "").trim();
     if (
       rawRef &&
       !/^(?:\{\{.+\}\}|-|無|无|なし|없음|none|n\/a|tbd|todo|尚未填寫|待補充|待补充|未記入|未定|미정|請填寫|请填写)[。.]?$/i.test(
@@ -1237,8 +1259,8 @@ function extractSrsMetadata(srsContent) {
           externalRef = bareUrls.map((u) => u.replace(/[,.。;]+$/, "")).join(", ");
         } else if (refMatch[1]) {
           externalRef = rawRef;
-        } else if (/^(?:[A-Z][A-Z0-9_]*-\d+|#\d+)(?:\s*,\s*(?:[A-Z][A-Z0-9_]*-\d+|#\d+))*$/.test(rawRef)) {
-          externalRef = rawRef;
+        } else if (/^(?:`?[A-Z][A-Z0-9_]*-\d+`?|`?#\d+`?)(?:\s*,\s*(?:`?[A-Z][A-Z0-9_]*-\d+`?|`?#\d+`?))*$/.test(rawRef)) {
+          externalRef = rawRef.replace(/`/g, "");
         }
       }
     }
@@ -1397,14 +1419,14 @@ function buildRefsMarkdown(langCode, riskMap = { requirements: [] }) {
     const s = String(raw || "").trim().replace(/\s+/g, " ");
     if (!s) return "";
     const parts = s.split(" ");
-    const hasMethod = parts.length >= 2 && /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i.test(parts[0]);
+    const hasMethod = parts.length >= 2 && /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)$/i.test(parts[0]);
     const method = hasMethod ? parts[0].toUpperCase() : "";
     const rawPath = hasMethod ? parts.slice(1).join(" ") : s;
+    const segments = rawPath.replace(/\/+/g, "/").replace(/\/+$/, "").split("/");
     const normPath =
-      rawPath
-        .replace(/\{[^}/]+\}/g, "{*}")
-        .replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, "{*}")
-        .replace(/\/+$/, "") || "/";
+      segments
+        .map((seg) => (/^\{[^}]+\}$/.test(seg) || /^:[A-Za-z_][A-Za-z0-9_]*$/.test(seg) ? "{*}" : seg))
+        .join("/") || "/";
     return method ? `${method} ${normPath}` : normPath;
   };
   const apiToReqs = new Map();
@@ -1458,18 +1480,25 @@ function extractDeprecationMeta(handoffText = "", historyText = "") {
   let supersededBy = "";
 
   const hText = String(handoffText || "");
-  const dateMatch = hText.match(
-    /^[-*]\s*(?:\*\*)?(?:棄用日期|Deprecated Date|弃用日期|廃止日|폐기일)(?:\*\*)?\s*[：:]\s*(.+)$/im
+  const startIdx = hText.indexOf(DEPRECATION_HANDOFF_START);
+  const endIdx = startIdx >= 0 ? hText.indexOf(DEPRECATION_HANDOFF_END, startIdx) : -1;
+  const targetHText =
+    startIdx >= 0 && endIdx > startIdx
+      ? hText.slice(startIdx + DEPRECATION_HANDOFF_START.length, endIdx)
+      : hText;
+
+  const dateMatch = targetHText.match(
+    /^[-*]\s*(?:\*\*)?(?:棄用日期|Deprecated Date|弃用日期|廃止日|폐기일)(?:\*\*)?\s*[：:]\s*(?:\*\*)?\s*(.+)$/im
   );
   if (dateMatch) date = dateMatch[1].trim();
 
-  const reasonMatch = hText.match(
-    /^[-*]\s*(?:\*\*)?(?:棄用原因|Reason|弃用原因|廃止理由|폐기 사유)(?:\*\*)?\s*[：:]\s*(.+)$/im
+  const reasonMatch = targetHText.match(
+    /^[-*]\s*(?:\*\*)?(?:棄用原因|Reason|弃用原因|廃止理由|폐기 사유)(?:\*\*)?\s*[：:]\s*(?:\*\*)?\s*(.+)$/im
   );
   if (reasonMatch) reason = reasonMatch[1].trim();
 
-  const supMatch = hText.match(
-    /^[-*]\s*(?:\*\*)?(?:替代需求|Superseded By|替代需求|代替要件|대체 요구사항)(?:\*\*)?\s*[：:]\s*`?(REQ-\d+)`?/im
+  const supMatch = targetHText.match(
+    /^[-*]\s*(?:\*\*)?(?:替代需求|Superseded By|替代需求|代替要件|대체 요구사항)(?:\*\*)?\s*[：:]\s*(?:\*\*)?\s*`?(REQ-\d+)`?/im
   );
   if (supMatch) supersededBy = supMatch[1].toUpperCase();
 

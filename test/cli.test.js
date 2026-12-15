@@ -3672,3 +3672,444 @@ test("#44 simplicity built-in rule is registered and recommended in propose and 
   assert.ok(analyzeInst.recommendedRules.includes("simplicity"), "analyze should recommend simplicity");
   assert.ok(analyzeInst.businessChecklist.some((item) => /YAGNI/.test(item)), "analyze checklist should mention YAGNI");
 });
+
+test("#45 regression tests for CLI and Git lifecycle bug fixes", (t) => {
+  const { getCurrentBranch, getLatestMaxReqId, mainBranchHasSameReqDir } = require("../src/git");
+
+  function git(cwd, ...args) {
+    return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  }
+
+  function initGitUser(cwd) {
+    git(cwd, "config", "user.name", "Test User");
+    git(cwd, "config", "user.email", "test@example.com");
+  }
+
+  // 1. getCurrentBranch works on unborn repo (before first commit)
+  const unbornDir = makeTempDir("sa-spec-unborn-");
+  t.after(() => fs.rmSync(unbornDir, { recursive: true, force: true }));
+  git(unbornDir, "init");
+  const unbornBranch = getCurrentBranch(unbornDir);
+  assert.ok(unbornBranch && unbornBranch.length > 0, "unborn repo should report symbolic branch name");
+
+  // 2. new / finalize reject reserved names and REQ-xxx draft slugs; template skips existing file & rejects dir
+  const guardDir = makeTempDir("sa-spec-guard-");
+  t.after(() => fs.rmSync(guardDir, { recursive: true, force: true }));
+  assert.equal(runCli(guardDir, ["init", "--lang", "en"]).status, 0);
+
+  for (const badSlug of ["req", "REQ-001-alpha"]) {
+    const res = runCli(guardDir, ["new", "--name", badSlug]);
+    assert.notEqual(res.status, 0, `new should reject ${badSlug}`);
+  }
+  for (const badFinal of ["_deprecated", "req"]) {
+    const res = runCli(guardDir, ["finalize", "--name", badFinal]);
+    assert.notEqual(res.status, 0, `finalize should reject ${badFinal}`);
+  }
+
+  const outFile = path.join(guardDir, "existing-srs.md");
+  fs.writeFileSync(outFile, "KEEP_ME", "utf8");
+  const tplSkip = runCli(guardDir, ["template", "system-spec", "--output", outFile]);
+  assert.equal(tplSkip.status, 0, tplSkip.stderr);
+  assert.equal(fs.readFileSync(outFile, "utf8"), "KEEP_ME");
+
+  const outDir = path.join(guardDir, "a-directory");
+  fs.mkdirSync(outDir, { recursive: true });
+  const tplDirErr = runCli(guardDir, ["template", "system-spec", "--output", outDir]);
+  assert.notEqual(tplDirErr.status, 0, "template --output pointing to directory must fail cleanly");
+
+  // 3. upgrade wireframe check is not fooled by template hint text in handoff.md
+  assert.equal(runCli(guardDir, ["new", "--name", "checkout-ui"]).status, 0);
+  const finUi = runCli(guardDir, ["finalize", "--name", "checkout-ui"]);
+  assert.equal(finUi.status, 0, finUi.stderr);
+  const uiReqDir = path.join(guardDir, "project", "REQ-001-checkout-ui");
+  fs.writeFileSync(
+    path.join(uiReqDir, "srs.md"),
+    "# Checkout UI\n\n- Status: Pending\n\n## UI Screens\n\nUser opens the checkout page modal form.\n",
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(uiReqDir, "handoff.md"),
+    "# Handoff\n\n- If frontend UI is included, provide `uml/wireframe.puml` (otherwise mark No UI).\n",
+    "utf8"
+  );
+  fs.rmSync(path.join(uiReqDir, "uml", "wireframe.puml"), { force: true });
+  const upgRes = runCli(guardDir, ["upgrade"]);
+  assert.match(upgRes.stdout, /REQ-001-checkout-ui\/uml\/wireframe\.puml|偵測到包含前端介面描述/);
+
+  // 4. deprecate digit-prefixed slug (REQ-002-2fa-login) & _deprecated file collision guard
+  assert.equal(runCli(guardDir, ["new", "--name", "2fa-login"]).status, 0);
+  assert.equal(runCli(guardDir, ["finalize", "--name", "2fa-login"]).status, 0);
+  assert.ok(fs.existsSync(path.join(guardDir, "project", "REQ-002-2fa-login")), "REQ-002-2fa-login should exist");
+
+  const depRes = runCli(guardDir, ["deprecate", "--id", "2", "--force", "--reason", "Replaced"]);
+  assert.equal(depRes.status, 0, depRes.stderr);
+  assert.ok(
+    fs.existsSync(path.join(guardDir, "project", "_deprecated", "REQ-002-2fa-login")),
+    "deprecate --id 2 should match REQ-002-2fa-login instead of misparsing 002-2"
+  );
+
+  // getLatestMaxReqId must still see REQ-002 in _deprecated even if excluded
+  const maxId = getLatestMaxReqId(guardDir, path.join(guardDir, "project"), null, null, "REQ-002-2fa-login");
+  assert.ok(maxId >= 2, `deprecated REQ-002 should prevent ID reuse (got ${maxId})`);
+
+  // Refuses deprecate when project/_deprecated is a regular file
+  const fileGuardDir = makeTempDir("sa-spec-depfile-");
+  t.after(() => fs.rmSync(fileGuardDir, { recursive: true, force: true }));
+  assert.equal(runCli(fileGuardDir, ["init", "--lang", "en"]).status, 0);
+  assert.equal(runCli(fileGuardDir, ["new", "--name", "alpha"]).status, 0);
+  assert.equal(runCli(fileGuardDir, ["finalize", "--name", "alpha"]).status, 0);
+  fs.writeFileSync(path.join(fileGuardDir, "project", "_deprecated"), "blocker", "utf8");
+  const depFail = runCli(fileGuardDir, ["deprecate", "--id", "REQ-001", "--force"]);
+  assert.notEqual(depFail.status, 0, "deprecate must abort when project/_deprecated is a file");
+  assert.ok(fs.existsSync(path.join(fileGuardDir, "project", "REQ-001-alpha")), "active dir must remain intact");
+
+  // 5. Bare remote workflow: revise from origin/main, finalize pull --ff-only on main, diverged abort, stale branch vs _deprecated
+  const remoteDir = makeTempDir("sa-spec-bare-");
+  const c1Dir = makeTempDir("sa-spec-c1-");
+  const c2Dir = makeTempDir("sa-spec-c2-");
+  t.after(() => {
+    fs.rmSync(remoteDir, { recursive: true, force: true });
+    fs.rmSync(c1Dir, { recursive: true, force: true });
+    fs.rmSync(c2Dir, { recursive: true, force: true });
+  });
+
+  git(remoteDir, "init", "--bare");
+  git(c1Dir, "clone", remoteDir, ".");
+  initGitUser(c1Dir);
+  assert.equal(runCli(c1Dir, ["init", "--lang", "en"]).status, 0);
+  git(c1Dir, "add", "-A");
+  git(c1Dir, "commit", "-m", "init");
+  const mainBranch = getCurrentBranch(c1Dir);
+  git(c1Dir, "push", "-u", "origin", mainBranch);
+
+  // c2 clones before REQ-001 exists on main
+  git(c2Dir, "clone", remoteDir, ".");
+  initGitUser(c2Dir);
+
+  // c1 finalizes REQ-001-login -> pushed to origin/main
+  assert.equal(runCli(c1Dir, ["new", "--name", "login"]).status, 0);
+  const finC1 = runCli(c1Dir, ["finalize", "--name", "login"]);
+  assert.equal(finC1.status, 0, `${finC1.stdout}\n${finC1.stderr}`);
+
+  // c2 also verifies revise skips unmerged-only dir and finds REQ-001 on origin/main
+  git(c2Dir, "checkout", "-b", "feat/unmerged-only");
+  fs.mkdirSync(path.join(c2Dir, "project", "REQ-099-ghost"), { recursive: true });
+  fs.writeFileSync(path.join(c2Dir, "project", "REQ-099-ghost", "srs.md"), "# Ghost\n", "utf8");
+  git(c2Dir, "add", "-A");
+  git(c2Dir, "commit", "-m", "ghost");
+  git(c2Dir, "checkout", mainBranch);
+  const badRevise = runCli(c2Dir, ["revise", "--id", "REQ-099"]);
+  assert.notEqual(badRevise.status, 0, "revise must not match unmerged-only branch dir");
+
+  const goodRevise = runCli(c2Dir, ["revise", "--id", "REQ-001"]);
+  assert.equal(goodRevise.status, 0, goodRevise.stderr);
+  assert.ok(fs.existsSync(path.join(c2Dir, "project", "REQ-001-login", "srs.md")));
+  git(c2Dir, "checkout", mainBranch);
+  git(c2Dir, "branch", "-D", "feat/REQ-001-login");
+
+  // c1 deprecates REQ-001 -> origin/main now has project/_deprecated/REQ-001-login
+  assert.equal(runCli(c1Dir, ["deprecate", "--id", "REQ-001", "--force"]).status, 0);
+  git(c2Dir, "fetch", "origin");
+  // In c2 (whose merge-base did NOT have _deprecated/REQ-001-login), mainBranchHasSameReqDir must return false
+  assert.equal(
+    mainBranchHasSameReqDir(c2Dir, mainBranch, "origin", "REQ-001-login"),
+    false,
+    "stale branch must not treat origin/main _deprecated dir as active match"
+  );
+
+  // Diverged local main aborts finalize before modifying project/
+  git(c2Dir, "checkout", mainBranch);
+  fs.writeFileSync(path.join(c2Dir, "local-diverge.txt"), "x", "utf8");
+  git(c2Dir, "add", "local-diverge.txt");
+  git(c2Dir, "commit", "-m", "diverge");
+  assert.equal(runCli(c2Dir, ["new", "--name", "draft-on-main"]).status, 0);
+  const divergedFin = runCli(c2Dir, ["finalize", "--name", "draft-on-main"]);
+  assert.notEqual(divergedFin.status, 0, "finalize on diverged main must fail before mutating project/");
+  assert.match(divergedFin.stderr + divergedFin.stdout, /Git 同步中止|pull|ff-only/i);
+  assert.ok(fs.existsSync(path.join(c2Dir, "project", "draft-on-main")), "draft dir should remain untouched after diverged abort");
+});
+
+test("#46 regression tests for Validator, Map, and i18n bug fixes", (t) => {
+  const {
+    inspectOpenApiPathsAndRefs,
+    extractDbTables,
+    extractDbTableSchemas,
+    validateSingleRequirementDir,
+    checkIndexSync
+  } = require("../src/validator");
+  const {
+    buildRiskMap,
+    queryFocusBlastRadius,
+    extractForeignKeys,
+    buildInteractiveRiskMapHtml
+  } = require("../src/map");
+  const {
+    buildRefsMarkdown,
+    extractDeprecationMeta,
+    escapeIndexCell,
+    parseIndexRows,
+    extractSrsMetadata,
+    buildLocalizedAgentsMarkdown,
+    stripDeprecatedHandoffSection,
+    detectProjectLanguage
+  } = require("../src/i18n");
+
+  // 1. OpenAPI validator fixes
+  const openApiSample = [
+    "openapi: 3.0.3",
+    "info:",
+    "  title: Test API",
+    "paths:",
+    "  /orders:",
+    "    post:",
+    "      description: |",
+    "        responses:",
+    "          200: fake inside block scalar",
+    "      requestBody:",
+    "        content:",
+    "          application/json:",
+    "            schema:",
+    "              $ref: './common.yaml#/components/schemas/ExternalOnly'",
+    "      responses:",
+    "        '200':",
+    "          description: OK",
+    "          # $ref: '#/components/schemas/CommentedOut'",
+    "        default:",
+    "          $ref: '#/components/schemas/MissingErr'",
+    "  /missing-resp:",
+    "    get:",
+    "      summary: oops",
+    "components:",
+    "  schemas:",
+    "    Dummy:",
+    "      type: object"
+  ].join("\n");
+  const oa = inspectOpenApiPathsAndRefs(openApiSample);
+  assert.equal(oa.endpoints.length, 2);
+  assert.deepEqual(oa.missingResponses, [{ path: "/missing-resp", method: "get" }]);
+  assert.deepEqual(oa.missingRefs, [{ section: "schemas", name: "MissingErr" }]);
+
+  // 2. DB schema parser: quoted schema + MySQL ENGINE + column table validation
+  const dbSample = [
+    "# DB Schema",
+    "",
+    "```sql",
+    'CREATE TABLE "public"."ledger_entries" (',
+    "  id BIGINT PRIMARY KEY,",
+    '  account_id BIGINT NOT NULL REFERENCES "public"."accounts" ("id")',
+    ") ENGINE=InnoDB;",
+    "```",
+    "",
+    "## Table: `ledger_entries`",
+    "",
+    "| Column | Type | Nullable | Constraints | Note |",
+    "|---|---|---|---|---|",
+    "| id | BIGINT | NO | PK | entry id |",
+    "| account_id | BIGINT | NO | FK | ref |"
+  ].join("\n");
+  const tables = extractDbTables(dbSample);
+  assert.ok(tables.includes("ledger_entries"), "should extract unquoted table name from quoted schema");
+  const schemas = extractDbTableSchemas(dbSample);
+  assert.ok(schemas.some((s) => s.table === "ledger_entries" && s.columns.length >= 2));
+
+  // 3. PUML, SRS, YAML & history validation in single req dir + checkIndexSync _deprecated check
+  const dir = makeTempDir("sa-spec-val-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.equal(runCli(dir, ["init", "--lang", "en"]).status, 0);
+  assert.equal(runCli(dir, ["new", "--name", "billing"]).status, 0);
+  assert.equal(runCli(dir, ["finalize", "--name", "billing"]).status, 0);
+
+  const reqDir = path.join(dir, "project", "REQ-001-billing");
+  fs.writeFileSync(
+    path.join(reqDir, "uml", "sequence.puml"),
+    "' @startwrong comment ignored\n@startuml\nentity Order ||--o{ Item : has\n@enduml\n",
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(reqDir, "uml", "mismatch.puml"),
+    "@startsequence\nA -> B\n@enduml\n",
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(reqDir, "srs.md"),
+    "# Billing\n\n- Status: Pending\n\n## Overview\n\nNo API key required for internal batch.\n\n### UI Notes\n\nInternal only.\n",
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(reqDir, "openapi.yaml"),
+    'openapi: 3.0.3\ninfo:\n  title: "Billing: v1" # comment: ignored\n  version: 1.0.0\n  description: |2-\n    Multi-line desc\npaths: {}\n',
+    "utf8"
+  );
+  fs.writeFileSync(path.join(reqDir, "history.md"), "# History\n\n- Status: Pending   \n", "utf8");
+  const reqIssues = validateSingleRequirementDir(reqDir, "REQ-001-billing").map((i) => i.msg);
+  assert.ok(reqIssues.some((i) => /mismatch\.puml.*起訖標記不一致|@startsequence/.test(i)), "should flag @start/@end mismatch");
+  assert.ok(!reqIssues.some((i) => /sequence\.puml/.test(i)), `ER sequence.puml should be valid: ${reqIssues.join("; ")}`);
+  assert.ok(!reqIssues.some((i) => /openapi\.yaml/.test(i)), `valid YAML block scalar/title should pass: ${reqIssues.join("; ")}`);
+
+  // Deprecate REQ-001, then corrupt _deprecated/index.md while leaving project/index.md synced
+  assert.equal(runCli(dir, ["deprecate", "--id", "REQ-001", "--force"]).status, 0);
+  fs.writeFileSync(path.join(dir, "project", "_deprecated", "index.md"), "# Deprecated Index\n\n(tampered)\n", "utf8");
+  const idxSync = checkIndexSync(dir, { silent: true });
+  assert.equal(idxSync.activeOk, true);
+  assert.equal(idxSync.deprecatedOk, false);
+  assert.equal(idxSync.ok, false);
+
+  // 4. map.js fixes: safeJson escaping, __ROOT__, Out-of-Scope JA/KO, zh-CN domain, FK filtering, bare REQ-1 query
+  const mapDir = makeTempDir("sa-spec-map-");
+  t.after(() => fs.rmSync(mapDir, { recursive: true, force: true }));
+  assert.equal(runCli(mapDir, ["init", "--lang", "ja"]).status, 0);
+  assert.equal(runCli(mapDir, ["new", "--name", "catalog"]).status, 0);
+  assert.equal(runCli(mapDir, ["finalize", "--name", "catalog"]).status, 0);
+  fs.writeFileSync(
+    path.join(mapDir, "project", "REQ-001-catalog", "srs.md"),
+    "# </script><!-- xss -->\n\n## 実装対象外\n\nAuthentication and payment are out of scope.\n",
+    "utf8"
+  );
+  const rm = buildRiskMap(mapDir);
+  assert.equal(
+    rm.requirements[0].riskReasons.some((r) => /敏感領域/.test(r)),
+    false,
+    "JA 実装対象外 should exclude Out-of-Scope auth/payment"
+  );
+  assert.ok(queryFocusBlastRadius(rm, "REQ-1"), "bare REQ-1 should match REQ-001-catalog");
+  assert.equal(queryFocusBlastRadius(rm, "nonexistent-slug"), null, "non-REQ query must not fallback loosely");
+
+  const htmlOut = buildInteractiveRiskMapHtml(rm);
+  assert.doesNotMatch(htmlOut, /<\/script><!--/i);
+  assert.match(htmlOut, /id === "__ROOT__"/);
+
+  const fks = extractForeignKeys(
+    'CREATE TABLE t (user_id INT REFERENCES "public"."users" ("id"));\n- 外部キー: VARCHAR(50)\n- 외래 키: orders.id\n'
+  );
+  assert.ok(fks.includes("users"), "should extract users from quoted schema SQL REFERENCES");
+  assert.ok(fks.includes("orders"), "should extract orders from KO FK label");
+  assert.ok(!fks.some((f) => /varchar/i.test(f)), "SQL types must not be treated as FK target tables");
+
+  const refsMd = buildRefsMarkdown("en", {
+    requirements: [
+      {
+        id: "REQ-001",
+        dir: "REQ-001-orders",
+        status: "Pending",
+        jira: "-",
+        tables: [],
+        apis: ["POST /v1/orders/{id}:cancel", "TRACE /debug"],
+        directNeighbors: []
+      }
+    ],
+    tables: [],
+    apis: []
+  });
+  assert.match(refsMd, /POST \/v1\/orders\/\{id\}:cancel/);
+  assert.match(refsMd, /TRACE \/debug/);
+
+  // 5. i18n.js fixes
+  const depMeta = extractDeprecationMeta(
+    "- **Deprecated Date:** 2020-01-01\n<!-- sa-spec:deprecation-handoff:start -->\n- **Deprecated Date:** 2026-12-15\n- **Reason:** Legacy\n<!-- sa-spec:deprecation-handoff:end -->\n"
+  );
+  assert.equal(depMeta.date, "2026-12-15");
+  assert.equal(depMeta.reason, "Legacy");
+  assert.equal(escapeIndexCell("line1\r\nline2 | a"), "line1 line2 \\| a");
+
+  const parsedRows = parseIndexRows(
+    "| **ID** | **Title** | **Status** | **Created** | **Updated** |\n|-|-|-|-|-|\n| REQ-001 | [dir](./REQ-001) | Draft | - | `t` |\n"
+  );
+  assert.equal(parsedRows.length, 1);
+  assert.equal(parsedRows[0].id, "REQ-001");
+
+  const srsMeta = extractSrsMetadata("# Title\n\n- **Jira:** `PROJ-42`\n- Encoding: UTF-8\n\n## 摘要（概要）\n\nQuick summary here.\n");
+  assert.match(srsMeta.externalRef, /PROJ-42/);
+  assert.equal(srsMeta.description, "Quick summary here.");
+  const proseMeta = extractSrsMetadata("# Title\n\n- Jira: See ISO-8601 spec\n\n## Summary\n\nText.\n");
+  assert.equal(proseMeta.externalRef, "");
+  assert.ok(buildLocalizedAgentsMarkdown("en", TEMPLATES_DIR).length > 50);
+  assert.equal(
+    stripDeprecatedHandoffSection("Keep\r\n\r\n<!-- sa-spec:deprecation-handoff:start -->\r\nDrop\r\n<!-- sa-spec:deprecation-handoff:end -->\r\n"),
+    "Keep\n"
+  );
+
+  const zhCnDir = makeTempDir("sa-spec-langpri-");
+  t.after(() => fs.rmSync(zhCnDir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(zhCnDir, "project"), { recursive: true });
+  fs.writeFileSync(
+    path.join(zhCnDir, "project", "system-spec.md"),
+    "# System\n\n- Language: zh-CN (Simplified Chinese, technical terms in English)\n",
+    "utf8"
+  );
+  assert.equal(detectProjectLanguage(zhCnDir).code, "zh-CN");
+
+  fs.writeFileSync(
+    path.join(zhCnDir, "project", "system-spec.md"),
+    "# System\n\n- Language: 繁體中文（專有名詞保留 English）\n",
+    "utf8"
+  );
+  assert.equal(detectProjectLanguage(zhCnDir).code, "zh-TW");
+});
+
+test("#47 regression tests for PDF, Instructions, Symlink Rules, and Windows/Shell scripts", (t) => {
+  const { buildHtmlDocument, sanitizeSvg, sanitizeUrl } = require("../src/pdf");
+
+  // 1. parseInline token safety + base href + standalone CR + 4-space closing fence + single-dash table
+  const htmlPdf = buildHtmlDocument(
+    "Security & MD",
+    "[\x00TOK_0\x00](https://example.com) **bold _em_**\r# Next\r```js\n    ```\nstill code\n```\n| A | B |\n|-|:-:|\n| 1 | 2 |\n",
+    { noUmlRender: true, lang: "en", baseDir: "/tmp/spec-dir" }
+  );
+  assert.match(htmlPdf, /<base href="file:\/\/\/tmp\/spec-dir\/" \/>/);
+  assert.match(htmlPdf, /<h1>Next<\/h1>/);
+  assert.match(htmlPdf, /still code/);
+  assert.match(htmlPdf, /<table>[\s\S]*<th[^>]*>A<\/th>[\s\S]*<td[^>]*>2<\/td>/);
+
+  const htmlOnlyDoc = buildHtmlDocument("HTML Only", "Hello", {
+    noUmlRender: true,
+    lang: "en",
+    baseDir: "/tmp/spec-dir",
+    htmlOnly: true
+  });
+  assert.doesNotMatch(htmlOnlyDoc, /<base href=/);
+
+  // 2. sanitizeSvg obfuscation bypasses & clean attribute removal
+  const bypassSvg =
+    '<svg/onload=alert(1)><scr<script>ipt>evil()</script><iframe src="x"></iframe><animate attributeName="href" to="javascript:1"/><a href="&#106;avascript:alert(1)"><text onclick="x()">Clean</text></a></svg>';
+  const cleaned = sanitizeSvg(bypassSvg);
+  assert.doesNotMatch(cleaned, /<script|<iframe|<animate|onload=|onclick=|javascript:/i);
+  assert.match(cleaned, /<text>Clean<\/text>/);
+
+  // 3. sanitizeUrl data: allowlist
+  assert.equal(sanitizeUrl("data:image/svg+xml,<svg onload=1>"), "#");
+  assert.equal(sanitizeUrl("data:image/png;base64,iVBORw0KGgo="), "data:image/png;base64,iVBORw0KGgo=");
+
+  // 4. instructions/templates prototype keys & symlinked .sa-spec/rules/*.md
+  const dir = makeTempDir("sa-spec-inst-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.equal(runCli(dir, ["init", "--lang", "en"]).status, 0);
+
+  const protoInst = runCli(dir, ["instructions", "constructor"]);
+  assert.notEqual(protoInst.status, 0);
+  assert.doesNotMatch(protoInst.stderr, /TypeError/);
+
+  const protoTpl = runCli(dir, ["templates", "srs", "--lang", "constructor"]);
+  assert.notEqual(protoTpl.status, 0);
+  assert.doesNotMatch(protoTpl.stderr, /TypeError/);
+
+  const ruleTarget = path.join(dir, "shared-rule.md");
+  fs.writeFileSync(ruleTarget, "# Custom Sym Rule\n\nAlways verify auth.\n", "utf8");
+  const customRulesDir = path.join(dir, ".sa-spec", "rules");
+  fs.mkdirSync(customRulesDir, { recursive: true });
+  fs.symlinkSync(ruleTarget, path.join(customRulesDir, "custom-sym.md"));
+
+  const rulesList = JSON.parse(runCli(dir, ["rules", "--list", "--json"]).stdout);
+  assert.ok(rulesList.rules.some((r) => r.name === "custom-sym"), "symlinked rule should appear in rules --list");
+  const symRuleOut = runCli(dir, ["rules", "custom-sym"]);
+  assert.equal(symRuleOut.status, 0, symRuleOut.stderr);
+  assert.match(symRuleOut.stdout, /Custom Sym Rule/);
+
+  // 5. Windows .bat CRLF line endings and .gitattributes
+  const gitAttrs = fs.readFileSync(path.join(ROOT_DIR, ".gitattributes"), "utf8");
+  assert.match(gitAttrs, /^\*\.bat text eol=crlf/m);
+  for (const bat of ["install.bat", "update.bat", "uninstall.bat"]) {
+    const raw = fs.readFileSync(path.join(ROOT_DIR, bat), "utf8");
+    assert.ok(raw.includes("\r\n"), `${bat} must use CRLF line endings`);
+    assert.equal(/(^|[^\r])\n/.test(raw), false, `${bat} must not contain lone LF`);
+  }
+});

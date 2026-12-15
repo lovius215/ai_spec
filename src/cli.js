@@ -35,6 +35,7 @@ const {
 const {
   isGitWorkingTree,
   ensureGitRepository,
+  hasHeadCommit,
   getDefaultRemote,
   fetchRemote,
   pushBranchToRemote,
@@ -202,10 +203,15 @@ function initProject(args = []) {
   }
 
   const version = getPackageVersion();
+  const gitRes = ensureGitRepository(cwd);
+  const projDirRes = ensureDir("project");
+  if (projDirRes.action === "warn") {
+    return;
+  }
 
   const results = [
-    ensureGitRepository(cwd),
-    ensureDir("project"),
+    gitRes,
+    projDirRes,
     writeGeneratedFileIfMissing("AGENTS.md", buildLocalizedAgentsMarkdown(langConfig.code, templatesDir)),
     writeGeneratedFileIfMissing("readme.md", buildWorkspaceReadmeMarkdown(langConfig.code)),
     writeGeneratedFileIfMissing(path.join("project", "index.md"), buildIndexMarkdown(langConfig.code)),
@@ -315,8 +321,19 @@ function outputTemplateContent(content, defaultOutputName, args) {
     return;
   }
 
-  writeFileIfMissing(path.resolve(cwd, output || defaultOutputName), content);
-  console.log(`Created ${output}`);
+  const targetRel = output || defaultOutputName;
+  const targetAbs = path.resolve(cwd, targetRel);
+  if (isExistingDir(targetAbs)) {
+    fail(`路徑已存在但為目錄而非檔案: ${targetRel}`);
+    return;
+  }
+  if (isExistingFile(targetAbs)) {
+    console.log(`SKIPPED ${targetRel}`);
+    return;
+  }
+
+  writeFileIfMissing(targetAbs, content);
+  console.log(`Created ${targetRel}`);
 }
 
 function resolveSlugOrFail(name, explicitSlug) {
@@ -393,6 +410,10 @@ function createReqTemplate(args, label = "new") {
 
   // 草稿模式（Git-Flow 多人協作）：未指定 id 時建立草稿目錄，以 {{REQ_ID}} 佔位
   if (!id) {
+    if (isReqDirName(slug) || slug === "req" || slug === DEPRECATED_DIR_NAME) {
+      fail(`錯誤: 草稿名稱 "${slug}" 為保留名稱或 REQ-* 格式，請改用一般英文語意短名（例如 --slug user-auth）。`);
+      return;
+    }
     if (args.includes("--branch") && isGitWorkingTree(cwd)) {
       const targetBranch = `feat/${slug}`;
       const mainBranch = detectMainBranch(cwd);
@@ -459,7 +480,7 @@ function createReqTemplate(args, label = "new") {
               }
             }
           }
-          const checkoutArgs = baseRef ? ["checkout", "-b", targetBranch, baseRef] : ["checkout", "-b", targetBranch];
+          const checkoutArgs = baseRef ? ["checkout", "-b", targetBranch, "--no-track", baseRef] : ["checkout", "-b", targetBranch];
           const branchRes = spawnSync("git", checkoutArgs, { cwd, encoding: "utf8" });
           if (branchRes.status !== 0) {
             fail(
@@ -481,11 +502,15 @@ function createReqTemplate(args, label = "new") {
 
     const reqDir = path.join("project", slug);
     const umlDir = path.join(reqDir, "uml");
+    const reqDirRes = ensureDir(reqDir);
+    if (reqDirRes.action === "warn") return;
+    const umlDirRes = ensureDir(umlDir);
+    if (umlDirRes.action === "warn") return;
     const replacements = { REQ_ID: "{{REQ_ID}}", REQ_NAME: name };
     const artifactOpts = { noUi };
     const results = [
-      ensureDir(reqDir),
-      ensureDir(umlDir),
+      reqDirRes,
+      umlDirRes,
       writeReqArtifact(langConfig.code, "srs.md", path.join(reqDir, "srs.md"), replacements, artifactOpts),
       writeReqArtifact(langConfig.code, "uml/sequence.puml", path.join(umlDir, "sequence.puml"), replacements, artifactOpts),
       ...(!noUi
@@ -518,13 +543,25 @@ function createReqTemplate(args, label = "new") {
       return;
     }
   }
+  if (args.includes("--branch")) {
+    if (isGitWorkingTree(cwd)) {
+      const gitInfo = checkoutAnchoredFeatureBranch(`feat/${id}-${slug}`, { pushOnCreate: true });
+      if (!gitInfo) return;
+    } else {
+      console.log("提示: 分支切換略過 (未在 git 目錄)");
+    }
+  }
   const reqDir = path.join("project", `${id}-${slug}`);
   const umlDir = path.join(reqDir, "uml");
+  const reqDirRes = ensureDir(reqDir);
+  if (reqDirRes.action === "warn") return;
+  const umlDirRes = ensureDir(umlDir);
+  if (umlDirRes.action === "warn") return;
   const replacements = { REQ_ID: id, REQ_NAME: name };
   const artifactOpts = { noUi };
   const results = [
-    ensureDir(reqDir),
-    ensureDir(umlDir),
+    reqDirRes,
+    umlDirRes,
     writeReqArtifact(langConfig.code, "srs.md", path.join(reqDir, "srs.md"), replacements, artifactOpts),
     writeReqArtifact(langConfig.code, "uml/sequence.puml", path.join(umlDir, "sequence.puml"), replacements, artifactOpts),
     ...(!noUi
@@ -601,12 +638,59 @@ function reviseReq(args = []) {
     return;
   }
 
-  const entries = fs
+  const useGitBranch = !args.includes("--no-branch") && isGitWorkingTree(cwd);
+  let gitMainBranch = null;
+  let gitRemote = null;
+  let gitAnchorRef = null;
+  if (useGitBranch) {
+    gitMainBranch = detectMainBranch(cwd);
+    gitRemote = getDefaultRemote(cwd);
+    if (gitRemote) {
+      fetchRemote(cwd, gitRemote);
+    }
+    gitAnchorRef = gitMainBranch || null;
+    if (gitMainBranch && gitRemote) {
+      const remoteMainRef = `${gitRemote}/${gitMainBranch}`;
+      const hasRemoteMain =
+        spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/remotes/${remoteMainRef}`], {
+          cwd,
+          encoding: "utf8"
+        }).status === 0;
+      if (hasRemoteMain) {
+        const isAncestor =
+          spawnSync("git", ["merge-base", "--is-ancestor", gitMainBranch, remoteMainRef], {
+            cwd,
+            encoding: "utf8"
+          }).status === 0;
+        if (isAncestor) {
+          gitAnchorRef = remoteMainRef;
+        }
+      }
+    }
+  }
+
+  const localEntries = fs
     .readdirSync(projectDir, { withFileTypes: true })
     .filter((e) => e.isDirectory() && isReqDirName(e.name));
+  const entryNamesMap = new Map(localEntries.map((e) => [e.name, { name: e.name }]));
+  if (gitAnchorRef) {
+    const lsActive = spawnSync("git", ["ls-tree", "-d", "--name-only", gitAnchorRef, "project/"], {
+      cwd,
+      encoding: "utf8"
+    });
+    if (lsActive.status === 0 && lsActive.stdout) {
+      for (const line of lsActive.stdout.split("\n")) {
+        const base = path.basename(line.trim());
+        if (base && isReqDirName(base) && !entryNamesMap.has(base)) {
+          entryNamesMap.set(base, { name: base });
+        }
+      }
+    }
+  }
+  const entries = Array.from(entryNamesMap.values());
   const trimmed = String(rawTarget).trim();
-  const idMatch = trimmed.match(/^(?:REQ-)?(\d+)$/i);
-  const targetNum = idMatch ? parseInt(idMatch[1], 10) : null;
+  const idMatch = trimmed.match(/^(?:REQ-(\d+)(?:-|$)|(\d+)$)/i);
+  const targetNum = idMatch ? parseInt(idMatch[1] || idMatch[2], 10) : null;
   const targetSlug = slugify(trimmed);
 
   let matched = entries.find((e) => e.name.toUpperCase() === trimmed.toUpperCase());
@@ -637,6 +721,32 @@ function reviseReq(args = []) {
         return;
       }
     }
+    if (gitAnchorRef) {
+      const lsDep = spawnSync(
+        "git",
+        ["ls-tree", "-d", "--name-only", gitAnchorRef, `project/${DEPRECATED_DIR_NAME}/`],
+        { cwd, encoding: "utf8" }
+      );
+      if (lsDep.status === 0 && lsDep.stdout) {
+        const depBase = lsDep.stdout
+          .split("\n")
+          .map((l) => path.basename(l.trim()))
+          .find(
+            (name) =>
+              name &&
+              isReqDirName(name) &&
+              (name.toUpperCase() === trimmed.toUpperCase() ||
+                (targetNum !== null && parseReqIdNum(name) === targetNum))
+          );
+        if (depBase) {
+          const depId = (depBase.match(/^(REQ-\d+)/i) || ["", rawTarget])[1].toUpperCase();
+          fail(
+            `錯誤: 需求 "${rawTarget}" 目前位於已棄用備份區 (project/${DEPRECATED_DIR_NAME}/${depBase})，不可直接修訂；若需重新啟用，請先執行 sa-spec restore --id ${depId}（或於 AI Chat 輸入 scr ${depId}）。`
+          );
+          return;
+        }
+      }
+    }
     fail(`找不到可修訂的已歸檔需求目錄: "${rawTarget}"（請確認 project/REQ-* 是否存在）。`);
     return;
   }
@@ -646,13 +756,14 @@ function reviseReq(args = []) {
   const slugPart = reqDirName.replace(/^REQ-\d+-?/i, "");
   const targetBranch = slugPart ? `feat/${reqId}-${slugPart}` : `feat/${reqId}`;
 
-  if (!args.includes("--no-branch") && isGitWorkingTree(cwd)) {
-    const mainBranch = detectMainBranch(cwd);
-    const remote = getDefaultRemote(cwd);
-    if (remote) {
-      fetchRemote(cwd, remote);
-    }
-    let activeBranch = getCurrentBranch(cwd);
+  if (useGitBranch) {
+    const mainBranch = gitMainBranch;
+    const remote = gitRemote;
+    const prevBranch = getCurrentBranch(cwd);
+    const prevShaRes = spawnSync("git", ["rev-parse", "--verify", "HEAD"], { cwd, encoding: "utf8" });
+    const prevRef = prevBranch || (prevShaRes.status === 0 ? prevShaRes.stdout.trim() : null);
+    let activeBranch = prevBranch;
+    let createdLocal = false;
 
     if (activeBranch === targetBranch) {
       console.log(`已在修訂分支: ${targetBranch}`);
@@ -685,37 +796,26 @@ function reviseReq(args = []) {
           fail(`檢出遠端既有修訂分支 ${remote}/${targetBranch} 失敗，已中止: ${(trackRes.stderr || trackRes.stdout || "").trim()}`);
           return;
         }
+        createdLocal = true;
         console.log(`已檢出遠端既有修訂分支: ${targetBranch}`);
       } else {
-        // Always anchor new revision branch from main/master (or remote/main if ahead) to avoid dragging unrelated feature commits
-        let baseRef = mainBranch || null;
-        if (mainBranch && remote) {
-          const remoteMainRef = `${remote}/${mainBranch}`;
-          const hasRemoteMain =
-            spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/remotes/${remoteMainRef}`], {
-              cwd,
-              encoding: "utf8"
-            }).status === 0;
-          if (hasRemoteMain) {
-            const isAncestor =
-              spawnSync("git", ["merge-base", "--is-ancestor", mainBranch, remoteMainRef], {
-                cwd,
-                encoding: "utf8"
-              }).status === 0;
-            if (isAncestor) {
-              baseRef = remoteMainRef;
-            }
-          }
-        }
-        const checkoutArgs = baseRef ? ["checkout", "-b", targetBranch, baseRef] : ["checkout", "-b", targetBranch];
+        const baseRef = gitAnchorRef;
+        const checkoutArgs = baseRef ? ["checkout", "-b", targetBranch, "--no-track", baseRef] : ["checkout", "-b", targetBranch];
         const branchRes = spawnSync("git", checkoutArgs, { cwd, encoding: "utf8" });
         if (branchRes.status !== 0) {
           fail(`建立修訂分支 ${targetBranch} 失敗，已中止以避免修改錯誤分支: ${(branchRes.stderr || branchRes.stdout || "").trim()}`);
           return;
         }
+        createdLocal = true;
         console.log(`已從 ${baseRef || "HEAD"} 建立並切換至修訂分支: ${targetBranch}`);
       }
       activeBranch = getCurrentBranch(cwd);
+    }
+
+    if (!isExistingDir(path.join(projectDir, reqDirName))) {
+      rollbackEmptyLifecycleBranch({ prevBranch, prevRef, activeBranch, createdLocal });
+      fail(`找不到可修訂的已歸檔需求目錄: project/${reqDirName}（可能僅存在於未合併分支）`);
+      return;
     }
 
     if (remote && activeBranch === targetBranch && activeBranch !== mainBranch) {
@@ -779,10 +879,15 @@ function finalizeReq(args) {
 
   const entries = fs.readdirSync(projectDir, { withFileTypes: true });
   const isReqNameQuery = parseReqIdNum(rawName) !== null;
+  const isReservedProjDir = (name) => {
+    const lower = String(name || "").toLowerCase();
+    return lower === DEPRECATED_DIR_NAME || lower === "req";
+  };
   const findDraftEntry = (draftName) =>
     entries.find(
       (e) =>
         e.isDirectory() &&
+        !isReservedProjDir(e.name) &&
         parseReqIdNum(e.name) === null &&
         e.name.toLowerCase() === draftName
     );
@@ -798,6 +903,7 @@ function finalizeReq(args) {
     const exactReqDir = entries.find(
       (e) =>
         e.isDirectory() &&
+        !isReservedProjDir(e.name) &&
         parseReqIdNum(e.name) !== null &&
         e.name.toUpperCase() === rawName.trim().toUpperCase()
     );
@@ -807,6 +913,7 @@ function finalizeReq(args) {
           .filter(
             (e) =>
               e.isDirectory() &&
+              !isReservedProjDir(e.name) &&
               (e.name.toUpperCase() === rawName.trim().toUpperCase() ||
                 (targetReqNum !== null && parseReqIdNum(e.name) === targetReqNum) ||
                 (/^REQ-\d+/i.test(e.name) &&
@@ -888,7 +995,16 @@ function finalizeReq(args) {
     if (currentBranch && currentBranch !== mainBranch) {
       pushBranchToRemote(cwd, remote, currentBranch);
     }
-    fetchRemote(cwd, remote);
+    const fetchOk = fetchRemote(cwd, remote);
+    if (fetchOk && currentBranch === mainBranch && shouldAutoMerge && hasHeadCommit(cwd)) {
+      const pullRes = spawnSync("git", ["pull", "--ff-only", remote, mainBranch], { cwd, encoding: "utf8" });
+      if (pullRes.status !== 0) {
+        fail(
+          `[Git 同步中止] 無法快轉同步 ${remote}/${mainBranch}（可能本機與遠端分歧或有未提交變更衝突），已中止歸檔以避免覆蓋索引：${(pullRes.stderr || pullRes.stdout || "").trim()}`
+        );
+        return;
+      }
+    }
   }
 
   const oldDirName = path.basename(sourceDir);
@@ -1206,12 +1322,6 @@ function finalizeReq(args) {
         );
         process.exitCode = 1;
         return;
-      }
-      if (remote) {
-        const pullRes = spawnSync("git", ["pull", "--ff-only", remote, mainBranch], { cwd, encoding: "utf8" });
-        if (pullRes.status !== 0) {
-          console.warn(`[Git 警告] 同步 ${remote}/${mainBranch} 略過: ${(pullRes.stderr || "").trim()}`);
-        }
       }
       stageFinalizePaths();
       const commitRes = spawnSync("git", ["commit", "-m", `docs(${nextId}): ${commitSubjectName} - 規格確認歸檔`], {
@@ -1783,16 +1893,28 @@ function upgradeProject(args = []) {
         let likelyHasUi = false;
 
         const inspectUiText = (text) => {
+          const templateUiHintRe =
+            /^(?:[-*]\s*)?(?:若有前端|若涉及前端|If (?:this requirement includes )?frontend UI|UI がある場合は|フロントエンド UI がある場合は|UI 구현이 필요한 경우|프론트엔드 UI가 포함된 경우).*uml\/wireframe\.puml/i;
+          const negatedWireframeRefRe =
+            /(?:(?:不需(?:要)?|無需|无需|不要|不用|不適用|省略|略過|without|no\s+need(?:\s+for)?|not\s+required(?:\s+for)?|skip)[^\n。；;，,（(]{0,16}[`'"]?uml\/wireframe\.puml|uml\/wireframe\.puml[`'"]?\s*[（(]?\s*(?:不需|無需|无需|不需要|不適用|not\s+needed|not\s+required))/i;
+          const nonTemplateLines = String(text || "")
+            .split(/\r?\n/)
+            .filter((line) => !templateUiHintRe.test(line.trim()));
+          const hasAffirmativeWireframeRef = nonTemplateLines.some(
+            (line) => /uml\/wireframe\.puml/i.test(line) && !negatedWireframeRefRe.test(line)
+          );
+          const filtered = nonTemplateLines.join("\n");
           if (
+            !hasAffirmativeWireframeRef &&
             /無\s*UI|无\s*UI|純後端|纯后端|無介面|无界面|No UI|UI 要件なし|画面なし|バックエンド専用|UI 요구사항 없음|UI 없음|화면 없음|백엔드 전용/i.test(
-              text
+              filtered
             )
           ) {
             explicitNoUi = true;
           }
           if (
             /畫面|画面|화면|介面|界面|UI|前端|按鈕|按钮|ボタン|버튼|表單|表单|フォーム|폼|點擊|点击|頁面|页面|ページ|페이지|Page|Screen|View|Modal/i.test(
-              text
+              filtered
             )
           ) {
             likelyHasUi = true;
@@ -1992,7 +2114,7 @@ function exportReqDirToPdf(reqAbsDir, options = {}) {
 
     const defaultOut = path.join(reqAbsDir, `${dirName}${ext}`);
     const targetOut = output ? path.resolve(cwd, output) : defaultOut;
-    const html = buildHtmlDocument(merged.title, merged.markdown, pdfOptions);
+    const html = buildHtmlDocument(merged.title, merged.markdown, { baseDir: reqAbsDir, ...pdfOptions });
     const res = pdfOptions.htmlOnly
       ? renderHtmlToFile(html, targetOut)
       : renderHtmlToPdf(html, targetOut, browser);
@@ -2304,6 +2426,8 @@ function checkoutAnchoredFeatureBranch(targetBranch, options = {}) {
     fetchRemote(cwd, remote);
   }
   const prevBranch = getCurrentBranch(cwd);
+  const prevShaRes = spawnSync("git", ["rev-parse", "--verify", "HEAD"], { cwd, encoding: "utf8" });
+  const prevRef = prevBranch || (prevShaRes.status === 0 ? prevShaRes.stdout.trim() : null);
   let activeBranch = prevBranch;
   let createdLocal = false;
 
@@ -2360,7 +2484,7 @@ function checkoutAnchoredFeatureBranch(targetBranch, options = {}) {
           }
         }
       }
-      const checkoutArgs = baseRef ? ["checkout", "-b", targetBranch, baseRef] : ["checkout", "-b", targetBranch];
+      const checkoutArgs = baseRef ? ["checkout", "-b", targetBranch, "--no-track", baseRef] : ["checkout", "-b", targetBranch];
       const branchRes = spawnSync("git", checkoutArgs, { cwd, encoding: "utf8" });
       if (branchRes.status !== 0) {
         fail(`建立分支 ${targetBranch} 失敗，已中止: ${(branchRes.stderr || branchRes.stdout || "").trim()}`);
@@ -2375,14 +2499,15 @@ function checkoutAnchoredFeatureBranch(targetBranch, options = {}) {
   if (pushOnCreate && remote && activeBranch === targetBranch && activeBranch !== mainBranch) {
     pushBranchToRemote(cwd, remote, activeBranch);
   }
-  return { mainBranch, remote, activeBranch, prevBranch, createdLocal };
+  return { mainBranch, remote, activeBranch, prevBranch, prevRef, createdLocal };
 }
 
 function rollbackEmptyLifecycleBranch(gitInfo) {
-  if (!gitInfo || !gitInfo.createdLocal || !gitInfo.prevBranch || !gitInfo.activeBranch) return;
-  if (gitInfo.activeBranch === gitInfo.prevBranch) return;
-  const sw = spawnSync("git", ["checkout", gitInfo.prevBranch], { cwd, encoding: "utf8" });
-  if (sw.status === 0) {
+  if (!gitInfo || !gitInfo.activeBranch) return;
+  const targetReturn = gitInfo.prevBranch || gitInfo.prevRef;
+  if (!targetReturn || gitInfo.activeBranch === gitInfo.prevBranch) return;
+  const sw = spawnSync("git", ["checkout", targetReturn], { cwd, encoding: "utf8" });
+  if (sw.status === 0 && gitInfo.createdLocal) {
     spawnSync("git", ["branch", "-D", gitInfo.activeBranch], { cwd, encoding: "utf8" });
   }
 }
@@ -2540,16 +2665,18 @@ function commitAndAutoMergeLifecycleBranch({ args, currentBranch, mainBranch, re
           spawnSync("git", ["add", "project/master-schema.md"], { cwd, encoding: "utf8" });
         }
         const depIdxRel = `project/${DEPRECATED_DIR_NAME}/index.md`;
-        if (isExistingFile(path.join(cwd, depIdxRel))) {
-          spawnSync("git", ["add", depIdxRel], { cwd, encoding: "utf8" });
+        if (conflictedFiles.includes(depIdxRel) || isExistingFile(path.join(cwd, depIdxRel))) {
+          spawnSync("git", ["add", "-A", "--", depIdxRel], { cwd, encoding: "utf8" });
         }
         const depRefsRel = `project/${DEPRECATED_DIR_NAME}/refs.md`;
-        if (isExistingFile(path.join(cwd, depRefsRel))) {
-          spawnSync("git", ["add", depRefsRel], { cwd, encoding: "utf8" });
+        if (conflictedFiles.includes(depRefsRel) || isExistingFile(path.join(cwd, depRefsRel))) {
+          spawnSync("git", ["add", "-A", "--", depRefsRel], { cwd, encoding: "utf8" });
         }
-        if (isExistingFile(mindmapPumlAbs)) {
-          fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
-          spawnSync("git", ["add", "project/mindmap.puml"], { cwd, encoding: "utf8" });
+        if (conflictedFiles.includes("project/mindmap.puml") || isExistingFile(mindmapPumlAbs)) {
+          if (isExistingFile(mindmapPumlAbs)) {
+            fs.writeFileSync(mindmapPumlAbs, buildMindmapPlantUml(buildRiskMap(cwd)), "utf8");
+          }
+          spawnSync("git", ["add", "-A", "--", "project/mindmap.puml"], { cwd, encoding: "utf8" });
         }
         if (spawnSync("git", ["commit", "--no-edit"], { cwd, encoding: "utf8" }).status === 0) {
           mergedCleanly = true;
@@ -2669,9 +2796,10 @@ function deprecateReq(args = []) {
     return;
   }
 
-  const branchTokenMatch = rawTarget.match(/^(?:REQ-)?(\d+)/i);
-  const branchToken = branchTokenMatch
-    ? `REQ-${String(parseInt(branchTokenMatch[1], 10)).padStart(Math.max(3, branchTokenMatch[1].length), "0")}`
+  const branchTokenMatch = rawTarget.match(/^(?:REQ-(\d+)(?:-|$)|(\d+)$)/i);
+  const branchTokenDigits = branchTokenMatch ? branchTokenMatch[1] || branchTokenMatch[2] : "";
+  const branchToken = branchTokenDigits
+    ? `REQ-${String(parseInt(branchTokenDigits, 10)).padStart(Math.max(3, branchTokenDigits.length), "0")}`
     : preSlug || "target";
 
   let gitInfo = null;
@@ -2724,6 +2852,11 @@ function deprecateReq(args = []) {
 
   const reqAbsDir = path.join(projectDir, reqDirName);
   const deprecatedRoot = path.join(projectDir, DEPRECATED_DIR_NAME);
+  if (fs.existsSync(deprecatedRoot) && !isExistingDir(deprecatedRoot)) {
+    rollbackEmptyLifecycleBranch(gitInfo);
+    fail(`備份目標路徑已存在且為檔案而非目錄: project/${DEPRECATED_DIR_NAME}`);
+    return;
+  }
   const targetAbsDir = path.join(deprecatedRoot, reqDirName);
   const targetReqNum = parseReqIdNum(reqDirName);
   const depNumericCollision =
@@ -2828,9 +2961,10 @@ function restoreReq(args = []) {
     return;
   }
 
-  const branchTokenMatch = rawTarget.match(/^(?:REQ-)?(\d+)/i);
-  const branchToken = branchTokenMatch
-    ? `REQ-${String(parseInt(branchTokenMatch[1], 10)).padStart(Math.max(3, branchTokenMatch[1].length), "0")}`
+  const branchTokenMatch = rawTarget.match(/^(?:REQ-(\d+)(?:-|$)|(\d+)$)/i);
+  const branchTokenDigits = branchTokenMatch ? branchTokenMatch[1] || branchTokenMatch[2] : "";
+  const branchToken = branchTokenDigits
+    ? `REQ-${String(parseInt(branchTokenDigits, 10)).padStart(Math.max(3, branchTokenDigits.length), "0")}`
     : slugify(rawTarget) || "target";
 
   let gitInfo = null;

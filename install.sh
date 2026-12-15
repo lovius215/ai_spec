@@ -2,7 +2,8 @@
 set -e
 
 PACKAGE_NAME="@loviusc/sa-spec"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_PATH="${BASH_SOURCE[0]:-$0}"
+SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
 
 echo "[sa-spec] 開始安裝 (${OSTYPE:-macOS/Linux})..."
 
@@ -18,19 +19,37 @@ fi
 
 # 若全域目錄無寫入權限，自動切換至 ~/.npm-global 避免 sudo 權限問題
 NPM_PREFIX="$(npm prefix -g 2>/dev/null || echo "")"
-if [ -n "${NPM_PREFIX}" ] && [ ! -w "${NPM_PREFIX}" ] && [ ! -w "${NPM_PREFIX}/lib" ]; then
+check_writable_dir() {
+  local d="$1"
+  while [ -n "${d}" ] && [ ! -e "${d}" ]; do
+    d="$(dirname "${d}")"
+  done
+  [ -n "${d}" ] && [ -w "${d}" ]
+}
+if [ -n "${NPM_PREFIX}" ] && { ! check_writable_dir "${NPM_PREFIX}/lib/node_modules" || ! check_writable_dir "${NPM_PREFIX}/bin"; }; then
   echo "[權限設定] 偵測到全域目錄 (${NPM_PREFIX}) 無寫入權限，自動設定 ~/.npm-global..."
   mkdir -p "${HOME}/.npm-global"
   npm config set prefix "${HOME}/.npm-global"
   export PATH="${HOME}/.npm-global/bin:${PATH}"
+  WROTE_RC=0
   for rc in "${HOME}/.zshrc" "${HOME}/.bashrc"; do
-    if [ -f "${rc}" ] && ! grep -q '.npm-global/bin' "${rc}" 2>/dev/null; then
-      echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> "${rc}"
+    if [ -f "${rc}" ]; then
+      if ! grep -Fq '.npm-global/bin' "${rc}" 2>/dev/null; then
+        echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> "${rc}"
+      fi
+      WROTE_RC=1
     fi
   done
+  if [ "${WROTE_RC}" -eq 0 ]; then
+    case "${SHELL:-}" in
+      *zsh) DEFAULT_RC="${HOME}/.zshrc" ;;
+      *) DEFAULT_RC="${HOME}/.bashrc" ;;
+    esac
+    echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> "${DEFAULT_RC}"
+  fi
 fi
 
-if [ -f "${SCRIPT_DIR}/package.json" ] && grep -q '"@loviusc/sa-spec"' "${SCRIPT_DIR}/package.json" 2>/dev/null; then
+if [ -f "${SCRIPT_DIR}/package.json" ] && grep -qE '"name"[[:space:]]*:[[:space:]]*"@loviusc/sa-spec"' "${SCRIPT_DIR}/package.json" 2>/dev/null; then
   echo "[安裝] 偵測到 sa-spec 原始碼目錄，執行 npm install 與 npm link..."
   cd "${SCRIPT_DIR}"
   npm install

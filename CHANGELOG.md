@@ -1,5 +1,11 @@
 # Changelog (`@loviusc/sa-spec`)
 
+### v0.2.17
+- **全模組深度掃描修復與回歸測試補齊 (`#45`–`#47`)**：
+  - **Git 與 CLI 生命週期防護**：修正 unborn branch 偵測、`project/_deprecated/` 編號隔離與陳舊分支防重複、保留字／`REQ-xxx` 草稿 slug 防護、`finalize` 主分支預先 `pull --ff-only` 與 `hasHeadCommit` 匯入遺漏、`revise` `origin/<main>` 查找與 `--no-track` 分支切換、數字前綴 slug 棄用解析，以及 `upgrade` 線框圖提示行過濾。
+  - **規格驗證、風險圖譜與多語系解析強化**：修正 OpenAPI 頂層欄位／block scalar／外部 `$ref` 解析、PlantUML 去註解 `@start`/`@end` 一致性與 ER 關係括號配對、DB 引號 schema 與 MySQL/Allman 解析、`_deprecated/index.md` 同步檢查、`map.js` XSS 跳脫／日韓排除範圍／外鍵型別過濾，以及 `i18n.js` 語言優先序、粗體冒號與 CRLF 處理。
+  - **PDF、指令與跨平台安裝腳本**：強化 SVG 事件屬性與巢狀標籤消毒、`data:` URL 白名單、`<base href>` 與 `htmlOnly` 隔離、原型鍵 (`hasOwnProperty`) 與 symlink 規則掃描防護，並新增 `.gitattributes` 鎖定 Windows `.bat` CRLF 換行與腳本防呆。
+
 ### v0.2.16
 - **選配 MCP 專案管理串接、反過度設計規則 (`simplicity`) 與全語系 i18n 範例專案**：
   - **選配 MCP 串接與外部單號保留**：於 `propose` (`scp`)、`commit` (`scc`)、`deprecate` (`scd`) 與 `restore` (`scr`) 加入可選的 Jira / Trello / Linear / GitHub Issue MCP 協作指引；`extractSrsMetadata` 新增 `srs.md` 檔頭 `externalRef` 解析（支援多連結、平衡括號 URL 與五語系佔位詞過濾），`reindex` 與 `finalize` 自動將完整可點擊 URL 保留於 `project/index.md` 敘述欄，不受 80 字摘要截斷影響。

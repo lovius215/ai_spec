@@ -168,7 +168,9 @@ function checkIndexSync(cwd, options = {}) {
   const missingInIndex = Array.from(dirIds).filter((id) => !indexedIds.has(id)).sort();
   const orphanInIndex = Array.from(indexedIds).filter((id) => !dirIds.has(id)).sort();
 
+  let activeOk = true;
   if (missingInIndex.length > 0 || orphanInIndex.length > 0) {
+    activeOk = false;
     if (!silent) {
       console.log("索引同步檢查: WARNING (project/index.md 與實際 REQ-* 目錄不同步)");
       if (missingInIndex.length > 0) {
@@ -179,9 +181,11 @@ function checkIndexSync(cwd, options = {}) {
       }
       console.log("  修復建議：請執行 sa-spec reindex 重建索引。");
     }
-    return silent ? { ok: false, missingInIndex, orphanInIndex } : false;
   }
 
+  let deprecatedOk = true;
+  let depMissing = [];
+  let depOrphan = [];
   const deprecatedDir = path.join(projectDir, DEPRECATED_DIR_NAME);
   const deprecatedIndexPath = path.join(deprecatedDir, "index.md");
   if (isExistingDir(deprecatedDir)) {
@@ -199,24 +203,35 @@ function checkIndexSync(cwd, options = {}) {
       const depIndexedIds = new Set(
         depRows.map((r) => normalizeReqIdKey(r.id) || String(r.id || "").trim().toUpperCase()).filter(Boolean)
       );
-      const depMissing = Array.from(depDirIds).filter((id) => !depIndexedIds.has(id)).sort();
-      const depOrphan = Array.from(depIndexedIds).filter((id) => !depDirIds.has(id)).sort();
+      depMissing = Array.from(depDirIds).filter((id) => !depIndexedIds.has(id)).sort();
+      depOrphan = Array.from(depIndexedIds).filter((id) => !depDirIds.has(id)).sort();
       if (depMissing.length > 0 || depOrphan.length > 0) {
+        deprecatedOk = false;
         if (!silent) {
           console.log("索引同步檢查: WARNING (project/_deprecated/index.md 與實際已棄用 REQ-* 目錄不同步)");
           if (depMissing.length > 0) console.log(`  - 已棄用目錄存在但索引漏列: ${depMissing.join(", ")}`);
           if (depOrphan.length > 0) console.log(`  - 棄用索引有紀錄但找不到對應目錄: ${depOrphan.join(", ")}`);
           console.log("  修復建議：請執行 sa-spec reindex 重建索引。");
         }
-        return silent ? { ok: false, missingInIndex: depMissing, orphanInIndex: depOrphan } : false;
       }
     }
   }
 
-  if (!silent) {
+  const allOk = activeOk && deprecatedOk;
+  if (allOk && !silent) {
     console.log("索引同步檢查: OK");
   }
-  return silent ? { ok: true, missingInIndex: [], orphanInIndex: [] } : true;
+  return silent
+    ? {
+        ok: allOk,
+        activeOk,
+        deprecatedOk,
+        missingInIndex: [...missingInIndex, ...depMissing],
+        orphanInIndex: [...orphanInIndex, ...depOrphan],
+        deprecatedMissing: depMissing,
+        deprecatedOrphan: depOrphan
+      }
+    : allOk;
 }
 
 function readDeliverableIfFile(reqAbsDir, fileName, issues) {
@@ -272,15 +287,25 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
         if (!isDraft && pumlText.includes("{{REQ_ID}}")) {
           issues.push(`uml/${f} 仍殘留未替換的 {{REQ_ID}} 佔位符`);
         }
-        const startCount = (pumlText.match(/@start\w+/gi) || []).length;
-        const endCount = (pumlText.match(/@end\w+/gi) || []).length;
+        const pumlNoComments = pumlText
+          .replace(/\/'[\s\S]*?'\//g, "")
+          .split(/\r?\n/)
+          .filter((l) => !l.trim().startsWith("'"))
+          .join("\n");
+        const startMatches = Array.from(pumlNoComments.matchAll(/^[ \t]*@start(\w+)\b/gim));
+        const endMatches = Array.from(pumlNoComments.matchAll(/^[ \t]*@end(\w+)\b/gim));
+        const startCount = startMatches.length;
+        const endCount = endMatches.length;
         if (startCount !== 1 || endCount !== 1) {
           issues.push(`uml/${f} 違反單檔單圖原則 (@start=${startCount}, @end=${endCount})`);
+        } else if (startMatches[0][1].toLowerCase() !== endMatches[0][1].toLowerCase()) {
+          issues.push(
+            `uml/${f} 起訖標記不一致 (@start${startMatches[0][1]} 與 @end${endMatches[0][1]})`
+          );
         } else {
-          const bodyMatch = pumlText.match(/@start\w+[^\r\n]*\r?\n([\s\S]*?)\r?\n[ \t]*@end\w+/i);
+          const bodyMatch = pumlNoComments.match(/^[ \t]*@start\w+[^\r\n]*\r?\n([\s\S]*?)\r?\n[ \t]*@end\w+/im);
           const bodyText = bodyMatch ? bodyMatch[1] : "";
           const strippedComments = bodyText
-            .replace(/\/'[\s\S]*?'\//g, "")
             .split(/\r?\n/)
             .filter((line) => {
               const t = line.trim();
@@ -292,7 +317,9 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
           if (!strippedComments.trim()) {
             issues.push(`uml/${f} 圖表內容為空，請補上具體 UML 內容`);
           } else {
-            const withoutStrings = strippedComments.replace(/"(?:\\.|[^"\\])*"/g, "");
+            const withoutStrings = strippedComments
+              .replace(/"(?:\\.|[^"\\])*"/g, "")
+              .replace(/(?:[|}o]{1,2}\s*[-.]{2,}\s*[|{o]{0,2}|[|}o]{0,2}\s*[-.]{2,}\s*[|{o]{1,2})/g, " -- ");
             const openBraces = (withoutStrings.match(/\{/g) || []).length;
             const closeBraces = (withoutStrings.match(/\}/g) || []).length;
             if (openBraces !== closeBraces) {
@@ -335,17 +362,21 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
   }
 
   // Validate openapi.yaml basic contract & YAML structure
+  const noApiPhraseRe =
+    /(?:無\s*API|無需\s*API|无\s*API|无需\s*API|API\s*不要|API\s*불필요|\bNo\s+API(?:\s+(?:required|needed|endpoints?|changes?))?\b(?!\s+(?:key|token|auth|secret|limit|rate|call|client|version)))/i;
   const openapiText = deliverableContents.get("openapi.yaml");
   let parsedOpenApi = null;
   if (openapiText !== undefined) {
-    const explicitNoApi = /(?:無\s*API|No API|無需\s*API|无\s*API|API\s*不要|API\s*불필요)/i.test(openapiText);
+    const hasOpenApiPathLine = /^\s{1,4}["']?\/[^\s]*\s*:(?:\s|$)/m.test(openapiText);
+    const explicitNoApi = noApiPhraseRe.test(openapiText) && !hasOpenApiPathLine;
     if (!explicitNoApi && (!/^openapi\s*:/m.test(openapiText) || !/^paths\s*:/m.test(openapiText))) {
       issues.push("openapi.yaml 缺少 openapi: 或 paths: 宣告");
     }
     if (!explicitNoApi && (!/^info\s*:/m.test(openapiText) || !/^\s+title\s*:/m.test(openapiText) || !/^\s+version\s*:/m.test(openapiText))) {
       issues.push("openapi.yaml 缺少 info / title / version 必要欄位");
     }
-    if (/^\s*title\s*:[ \t]*(?!["'\s])[^\n]*:[ \t]/m.test(openapiText)) {
+    const titleLineMatch = openapiText.match(/^\s*title\s*:[ \t]*(?!["'\s])([^\n]*)$/m);
+    if (titleLineMatch && /:[ \t]/.test(titleLineMatch[1].replace(/\s+#.*$/, ""))) {
       issues.push("openapi.yaml 的 title 欄位含未加引號的冒號，將導致 YAML 解析失敗");
     }
     const yamlLines = openapiText.split(/\r?\n/);
@@ -370,11 +401,14 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
       if (keyValMatch) {
         const keyStartIndent = keyValMatch[1].length;
         const val = (keyValMatch[2] || "").replace(/\s+#.*$/, "").trim();
-        if (/^[|>][+-]?\d*$/.test(val)) {
+        if (/^[|>](?:[+-]?\d*|\d+[+-]?)$/.test(val)) {
           blockScalarIndent = keyStartIndent;
           continue;
         }
-        if (val && !/^[\[{&*]/.test(val)) {
+        const isUnclosedQuotedScalar =
+          (val.startsWith('"') && !/^"(?:\\.|[^"\\])*"$/.test(val)) ||
+          (val.startsWith("'") && !/^'(?:''|[^'])*'$/.test(val));
+        if (val && !isUnclosedQuotedScalar && !/^[\[{&*]/.test(val)) {
           // Scalar value on this line: next non-empty/non-comment line cannot start a nested YAML mapping or sequence
           for (let j = idx + 1; j < yamlLines.length; j++) {
             const nextLine = yamlLines[j];
@@ -421,12 +455,12 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
   // Validate history.md contains Markdown table
   const historyText = deliverableContents.get("history.md");
   if (historyText !== undefined) {
-    if (!/^\|.+\|$/m.test(historyText)) {
+    if (!/^\|.+\|[ \t]*$/m.test(historyText)) {
       issues.push("history.md 缺少版本歷程 Markdown 表格");
     }
   }
 
-  // Cross-file contradiction checks (UI vs wireframe, SRS vs handoff status, OpenAPI vs handoff API)
+  // Cross-file contradiction checks (UI vs wireframe, status consistency, OpenAPI vs handoff API)
   const wireframeAbs = path.join(umlDir, "wireframe.puml");
   const hasWireframeFile = isExistingFile(wireframeAbs);
   if (hasWireframeFile) {
@@ -436,9 +470,43 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
     }
   }
 
+  const srsStatus = srsText !== undefined ? extractStatusFromContent(srsText) : null;
+  const handoffStatus = handoffText !== undefined ? extractStatusFromContent(handoffText) : null;
+  const dbStatus = dbText !== undefined ? extractStatusFromContent(dbText) : null;
+  const isPendingStatus = (st) =>
+    /^(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안)/i.test(String(st || "").trim());
+  const isApprovedStatus = (st) => /^(?:已審核|已核准|Approved|已审核|承認済み|승인됨)/i.test(String(st || "").trim());
+  const isDeprecatedStatus = (st) => /^(?:已棄用|Deprecated|已弃用|廃止|폐기됨)/i.test(String(st || "").trim());
+  for (const [fName, fSt] of [
+    ["srs.md", srsStatus],
+    ["handoff.md", handoffStatus],
+    ["db-schema.md", dbStatus]
+  ]) {
+    if (fSt && isDeprecatedStatus(fSt)) {
+      issues.push(
+        `${fName} 在現行目錄標示為「${fSt}」，請執行 sa-spec deprecate 移至 project/_deprecated/ 或改回現行狀態`
+      );
+    }
+  }
+  if (srsStatus && handoffStatus) {
+    if (isPendingStatus(srsStatus) && isApprovedStatus(handoffStatus)) {
+      issues.push(`srs.md 狀態為「${srsStatus}」，但 handoff.md 已標示為「${handoffStatus}」，兩者狀態矛盾`);
+    } else if (isApprovedStatus(srsStatus) && isPendingStatus(handoffStatus)) {
+      issues.push(`srs.md 狀態為「${srsStatus}」，但 handoff.md 仍為「${handoffStatus}」，兩者狀態矛盾`);
+    }
+  }
+  if (srsStatus && dbStatus) {
+    if (
+      (isPendingStatus(srsStatus) && isApprovedStatus(dbStatus)) ||
+      (isApprovedStatus(srsStatus) && isPendingStatus(dbStatus))
+    ) {
+      issues.push(`srs.md 狀態為「${srsStatus}」，但 db-schema.md 狀態為「${dbStatus}」，兩者狀態矛盾`);
+    }
+  }
+
   if (handoffText !== undefined) {
     const uiSectionMatch = handoffText.match(
-      /##\s*[^\n]*(?:UI|畫面|界面|画面|화면|Wireframe)[^\n]*\n([\s\S]*?)(?=\n##\s+|$)/i
+      /^##\s+[^\n]*(?:UI|畫面|界面|画面|화면|Wireframe)[^\n]*\r?\n([\s\S]*?)(?=\r?\n##\s+|$)/im
     );
     const templateUiHintRe =
       /^(?:[-*]\s*)?(?:若有前端|若涉及前端|If (?:this requirement includes )?frontend UI|UI がある場合は|フロントエンド UI がある場合は|UI 구현이 필요한 경우|프론트엔드 UI가 포함된 경우).*uml\/wireframe\.puml/i;
@@ -459,52 +527,17 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
       issues.push("handoff.md 標記無 UI 介面需求，但 uml/wireframe.puml 同時存在，請釐清是否需要 UI");
     }
 
-    if (srsText !== undefined) {
-      const srsStatus = extractStatusFromContent(srsText);
-      const handoffStatus = extractStatusFromContent(handoffText);
-      const dbStatus = dbText !== undefined ? extractStatusFromContent(dbText) : null;
-      const isPendingStatus = (st) => /^(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안)/i.test(String(st || "").trim());
-      const isApprovedStatus = (st) => /^(?:已審核|已核准|Approved|已审核|承認済み|승인됨)/i.test(String(st || "").trim());
-      const isDeprecatedStatus = (st) => /^(?:已棄用|Deprecated|已弃用|廃止|폐기됨)/i.test(String(st || "").trim());
-      for (const [fName, fSt] of [
-        ["srs.md", srsStatus],
-        ["handoff.md", handoffStatus],
-        ["db-schema.md", dbStatus]
-      ]) {
-        if (fSt && isDeprecatedStatus(fSt)) {
-          issues.push(
-            `${fName} 在現行目錄標示為「${fSt}」，請執行 sa-spec deprecate 移至 project/_deprecated/ 或改回現行狀態`
-          );
-        }
-      }
-      if (srsStatus && handoffStatus) {
-        if (isPendingStatus(srsStatus) && isApprovedStatus(handoffStatus)) {
-          issues.push(`srs.md 狀態為「${srsStatus}」，但 handoff.md 已標示為「${handoffStatus}」，兩者狀態矛盾`);
-        } else if (isApprovedStatus(srsStatus) && isPendingStatus(handoffStatus)) {
-          issues.push(`srs.md 狀態為「${srsStatus}」，但 handoff.md 仍為「${handoffStatus}」，兩者狀態矛盾`);
-        }
-      }
-      if (srsStatus && dbStatus) {
-        if (
-          (isPendingStatus(srsStatus) && isApprovedStatus(dbStatus)) ||
-          (isApprovedStatus(srsStatus) && isPendingStatus(dbStatus))
-        ) {
-          issues.push(`srs.md 狀態為「${srsStatus}」，但 db-schema.md 狀態為「${dbStatus}」，兩者狀態矛盾`);
-        }
-      }
-    }
-
     if (openapiText !== undefined) {
-      const openapiNoApi = /(?:無\s*API|No API|無需\s*API|无\s*API|API\s*不要|API\s*불필요)/i.test(openapiText);
       const hasOpenApiPaths =
         (parsedOpenApi && parsedOpenApi.endpoints.length > 0) ||
         /^\s{1,4}["']?\/[^\s]*\s*:(?:\s|$)/m.test(openapiText);
+      const openapiNoApi = noApiPhraseRe.test(openapiText) && !hasOpenApiPaths;
       const apiSectionMatch = handoffText.match(
-        /##\s*[^\n]*API[^\n]*\n([\s\S]*?)(?=\n##\s+|$)/i
+        /^##\s+[^\n]*API[^\n]*\r?\n([\s\S]*?)(?=\r?\n##\s+|$)/im
       );
       const apiSectionBody = apiSectionMatch ? apiSectionMatch[1] : "";
-      const handoffNoApi = /(?:無\s*API|No API|無需\s*API|无\s*API|API\s*不要|API\s*불필요)/i.test(apiSectionBody);
-      const handoffHasConcreteEndpoint = /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/[^\s`)]+/i.test(apiSectionBody);
+      const handoffNoApi = noApiPhraseRe.test(apiSectionBody);
+      const handoffHasConcreteEndpoint = /\b(?:GET|POST|PUT|PATCH|DELETE|TRACE)\s+\/[^\s`)]+/i.test(apiSectionBody);
 
       if (openapiNoApi && handoffHasConcreteEndpoint) {
         issues.push("openapi.yaml 標記無 API，但 handoff.md 列出具體 API 端點，請保持一致");
@@ -515,9 +548,8 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
   }
 
   // Approved completeness gate: once srs.md or handoff.md is marked Approved, forbid template placeholders
-  const isApprovedStatus = (st) => /^(?:已審核|已核准|Approved|已审核|承認済み|승인됨)/i.test(String(st || "").trim());
-  const srsApproved = srsText !== undefined && isApprovedStatus(extractStatusFromContent(srsText));
-  const handoffApproved = handoffText !== undefined && isApprovedStatus(extractStatusFromContent(handoffText));
+  const srsApproved = srsText !== undefined && isApprovedStatus(srsStatus);
+  const handoffApproved = handoffText !== undefined && isApprovedStatus(handoffStatus);
   if (srsApproved || handoffApproved) {
     const placeholderLineRe = /^(?:\s*[-*]\s*|\s*[^#\n]*?[：:]\s*|\s*)(?:待補充|待补充|TBD|待确认|未定|미정)[。.]?\s*$/im;
     for (const checkName of ["srs.md", "db-schema.md", "handoff.md"]) {
@@ -605,6 +637,9 @@ function inspectOpenApiPathsAndRefs(openapiText) {
   let methodIndent = -1;
   let methodHasResponseOrRef = false;
 
+  let opChildIndent = -1;
+  let opBlockScalarIndent = null;
+
   const flushMethod = () => {
     if (currentPathKey && currentMethod) {
       endpoints.push(`${currentMethod.toUpperCase()} ${currentPathKey}`);
@@ -614,6 +649,8 @@ function inspectOpenApiPathsAndRefs(openapiText) {
     }
     currentMethod = null;
     methodHasResponseOrRef = false;
+    opChildIndent = -1;
+    opBlockScalarIndent = null;
   };
 
   for (const rawLine of lines) {
@@ -622,7 +659,7 @@ function inspectOpenApiPathsAndRefs(openapiText) {
     const trimmed = rawLine.trim();
 
     if (!inPaths) {
-      if (/^paths\s*:\s*(?:#.*)?$/.test(trimmed)) {
+      if (indent === 0 && /^paths\s*:\s*(?:#.*)?$/.test(trimmed)) {
         inPaths = true;
         pathsIndent = indent;
         pathKeyIndent = -1;
@@ -661,6 +698,8 @@ function inspectOpenApiPathsAndRefs(openapiText) {
         currentMethod = key.toLowerCase();
         methodIndent = indent;
         methodHasResponseOrRef = false;
+        opChildIndent = -1;
+        opBlockScalarIndent = null;
         continue;
       }
       if (key) {
@@ -674,7 +713,17 @@ function inspectOpenApiPathsAndRefs(openapiText) {
     }
 
     if (currentMethod && indent > methodIndent) {
-      if (/^responses\s*:/.test(trimmed)) {
+      if (opBlockScalarIndent !== null) {
+        if (indent > opBlockScalarIndent) continue;
+        opBlockScalarIndent = null;
+      }
+      if (opChildIndent === -1) {
+        opChildIndent = indent;
+      }
+      if (/^[a-zA-Z0-9_$-]+\s*:[ \t]*[|>](?:[+-]?\d*|\d+[+-]?)(?:\s+#.*)?$/.test(trimmed)) {
+        opBlockScalarIndent = indent;
+      }
+      if (indent === opChildIndent && /^(?:responses|\$ref)\s*:/.test(trimmed)) {
         methodHasResponseOrRef = true;
       }
     }
@@ -694,7 +743,7 @@ function inspectOpenApiPathsAndRefs(openapiText) {
     const trimmed = rawLine.trim();
 
     if (!inComponents) {
-      if (/^components\s*:\s*(?:#.*)?$/.test(trimmed)) {
+      if (indent === 0 && /^components\s*:\s*(?:#.*)?$/.test(trimmed)) {
         inComponents = true;
         componentsIndent = indent;
         sectionIndent = -1;
@@ -728,18 +777,22 @@ function inspectOpenApiPathsAndRefs(openapiText) {
     }
   }
 
-  // Check internal $ref targets: #/components/<section>/<name>
+  // Check internal $ref targets: #/components/<section>/<name> (ignoring comments and external file refs)
   const missingRefs = [];
-  const refMatches = String(openapiText || "").matchAll(/#\/components\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_.-]+)/g);
   const seenRefs = new Set();
-  for (const rm of refMatches) {
-    const section = rm[1];
-    const name = rm[2];
-    const key = `${section}/${name}`;
-    if (seenRefs.has(key)) continue;
-    seenRefs.add(key);
-    if (!definedComponents.has(key)) {
-      missingRefs.push({ section, name });
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const uncommented = rawLine.replace(/\s+#.*$/, "");
+    for (const rm of uncommented.matchAll(/(?:^|[\s'"])#\/components\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_.-]+)/g)) {
+      const section = rm[1];
+      const name = rm[2];
+      const key = `${section}/${name}`;
+      if (seenRefs.has(key)) continue;
+      seenRefs.add(key);
+      if (!definedComponents.has(key)) {
+        missingRefs.push({ section, name });
+      }
     }
   }
 
@@ -764,9 +817,11 @@ function extractDbTables(dbText) {
 
   for (const rawLine of String(dbText || "").split(/\r?\n/)) {
     const line = rawLine.trim();
-    const createMatch = line.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"']?([a-zA-Z_][a-zA-Z0-9_.]*)[`"']?/i);
+    const createMatch = line.match(
+      /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[`"']?[a-zA-Z_][a-zA-Z0-9_]*[`"']?\.)?[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?/i
+    );
     if (createMatch) {
-      tables.add(createMatch[1].replace(/^[^.]+\./, ""));
+      tables.add(createMatch[1]);
       continue;
     }
     // Explicit table prefix with optional section numbering (e.g. "## 1. Table: users", "### 2.1 資料表：users")
@@ -839,7 +894,8 @@ function extractDbTableSchemas(dbText) {
     "总览", "数据库", "数据表", "概要", "テーブル", "データベース", "개요", "데이터베이스", "테이블"
   ]);
   const placeholderValRe = /^(?:-|無|无|none|n\/a|待補充|待补充|tbd|未定|미정)[。.]?$/i;
-  const nonColHeaderRe = /^(?:約束|约束|制約|제약|constraint|constraints|索引|index|indexes|外鍵|外键|fk|版本|version|項目|item)$/i;
+  const nonColHeaderRe =
+    /^(?:(?:約束|约束|制約|제약|constraint|constraints|索引|index|indexes|外鍵|外键|fk|版本|version|項目|item|類型|类型|type)(?:\s*(?:name|type|名稱|名称|名|類型|类型))?)$/i;
   const sqlClauseRe = /^(?:PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CONSTRAINT|INDEX|KEY|CHECK)\b/i;
 
   const upsertCol = (entry, col) => {
@@ -879,7 +935,7 @@ function extractDbTableSchemas(dbText) {
     const trimmed = lines[i].trim();
 
     if (inCreateBlock && currentTable) {
-      if (/^\)\s*;?$/.test(trimmed) || /^\);/.test(trimmed)) {
+      if (/^\)(?:\s|$|;)/.test(trimmed) || /^```/.test(trimmed)) {
         inCreateBlock = false;
         continue;
       }
@@ -902,11 +958,27 @@ function extractDbTableSchemas(dbText) {
       continue;
     }
 
-    const createMatch = trimmed.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"']?([a-zA-Z_][a-zA-Z0-9_.]*)[`"']?\s*\(/i);
+    const createMatch = trimmed.match(
+      /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[`"']?[a-zA-Z_][a-zA-Z0-9_]*[`"']?\.)?[`"']?([a-zA-Z_][a-zA-Z0-9_]*)[`"']?\s*(\()?/i
+    );
     if (createMatch) {
-      currentTable = ensureTable(createMatch[1].replace(/^[^.]+\./, ""));
-      inCreateBlock = true;
-      continue;
+      let hasOpenParen = Boolean(createMatch[2]);
+      if (!hasOpenParen) {
+        for (let j = i + 1; j < lines.length; j++) {
+          const nt = lines[j].trim();
+          if (!nt || nt.startsWith("--")) continue;
+          if (nt.startsWith("(")) {
+            hasOpenParen = true;
+            i = j;
+          }
+          break;
+        }
+      }
+      if (hasOpenParen) {
+        currentTable = ensureTable(createMatch[1]);
+        inCreateBlock = true;
+        continue;
+      }
     }
 
     const prefixMatch = trimmed.match(
@@ -948,12 +1020,15 @@ function extractDbTableSchemas(dbText) {
       const headers = splitIndexCells(trimmed);
       if (headers.length >= 2 && !nonColHeaderRe.test(headers[0].trim())) {
         const lowerHeaders = headers.map((h) => h.toLowerCase());
-        const findIdx = (re) => lowerHeaders.findIndex((h) => re.test(h));
+        const findIdx = (re, startAt = 0) => {
+          const found = lowerHeaders.slice(startAt).findIndex((h) => re.test(h));
+          return found >= 0 ? found + startAt : -1;
+        };
         const nameIdx = 0;
-        let typeIdx = findIdx(/型別|类型|型|타입|type/);
-        let nullIdx = findIdx(/nullable|null|可空|必填|null許容/);
-        let consIdx = findIdx(/約束|约束|制約|제약|constraint|key|鍵|键/);
-        let descIdx = findIdx(/說明|说明|説明|설명|description|備註|备注|note/);
+        let typeIdx = findIdx(/型別|类型|型|타입|type/, 1);
+        let nullIdx = findIdx(/nullable|null|可空|必填|null許容/, 1);
+        let consIdx = findIdx(/約束|约束|制約|제약|constraint|key|鍵|键/, 1);
+        let descIdx = findIdx(/說明|说明|説明|설명|description|備註|备注|note/, 1);
 
         if (typeIdx === -1 && headers.length >= 2) typeIdx = 1;
         const used = new Set([nameIdx, typeIdx, nullIdx, consIdx, descIdx].filter((idx) => idx >= 0));
@@ -1395,13 +1470,24 @@ function runCheck(cwd, isSourceRepoFlag, packageVersion, showStatusFn, args = []
       }
     }
     if (!indexSyncOk) {
-      structuredIssues.push({
-        rule: "INDEX_OUT_OF_SYNC",
-        reqDir: null,
-        file: "project/index.md",
-        message: "project/index.md 與實際 REQ-* 目錄不同步",
-        fixHint: "執行 sa-spec reindex 重建索引。"
-      });
+      if (indexRes.activeOk === false) {
+        structuredIssues.push({
+          rule: "INDEX_OUT_OF_SYNC",
+          reqDir: null,
+          file: "project/index.md",
+          message: "project/index.md 與實際 REQ-* 目錄不同步",
+          fixHint: "執行 sa-spec reindex 重建索引。"
+        });
+      }
+      if (indexRes.deprecatedOk === false) {
+        structuredIssues.push({
+          rule: "INDEX_OUT_OF_SYNC",
+          reqDir: null,
+          file: `project/${DEPRECATED_DIR_NAME}/index.md`,
+          message: `project/${DEPRECATED_DIR_NAME}/index.md 與實際已棄用 REQ-* 目錄不同步`,
+          fixHint: "執行 sa-spec reindex 重建索引。"
+        });
+      }
     }
     if (strict && !scopeLock.ok) {
       structuredIssues.push({
