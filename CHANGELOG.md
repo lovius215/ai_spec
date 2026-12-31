@@ -1,5 +1,11 @@
 # Changelog (`@loviusc/sa-spec`)
 
+### v0.2.18
+- **Salt Wireframe、OpenAPI Flow Mapping、PDF 排版與 `srs/history` 一致性增強**：
+  - **規格驗證與一致檢查**：修正 `uml/wireframe.puml`（`@startsalt`）遇到 `----` 分隔線與 `{{REQ_ID}}` 佔位符時的大括號誤判；放行 OpenAPI `title: { ... }` 單行 flow mapping；於 `sa-spec check` 新增 `srs.md` 與 `history.md` 最後一列版本／狀態一致性檢查（一般模式輸出 `WARNING` 並提醒檢查 `db-schema.md`／`handoff.md`，`--strict` 視為失敗，新增 `SRS_HISTORY_MISMATCH`）。
+  - **PDF 與 PlantUML 匯出修正**：本機呼叫 `plantuml -tsvg -pipe -charset UTF-8` 自動注入跨平台中文字型 `-SdefaultFontName` 避免缺字／亂碼；`sanitizeSvg` 移除內聯固定像素 `width`/`height` style 並將 `.uml-diagram svg` 限制於 `max-height: 210mm !important`，消除長圖被切兩頁與多餘空白頁；強化 `code` / `<pre><code>` 的 `font-variant-ligatures: none`、`box-decoration-break: clone`、`tab-size: 2` 與表格短欄位 `white-space: nowrap`。
+  - **內建規範補充**：於 `templates/rules/spec.md` 新增 OpenAPI Schema 欄位說明規則（要求使用 `description` 與 `example`，避免僅依賴 `#` 註解）。
+
 ### v0.2.17
 - **全模組深度掃描修復與回歸測試補齊 (`#45`–`#47`)**：
   - **Git 與 CLI 生命週期防護**：修正 unborn branch 偵測、`project/_deprecated/` 編號隔離與陳舊分支防重複、保留字／`REQ-xxx` 草稿 slug 防護、`finalize` 主分支預先 `pull --ff-only` 與 `hasHeadCommit` 匯入遺漏、`revise` `origin/<main>` 查找與 `--no-track` 分支切換、數字前綴 slug 棄用解析，以及 `upgrade` 線框圖提示行過濾。

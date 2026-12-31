@@ -2,7 +2,7 @@
 
 - Status: Approved
 - Language: English (en)
-- Spec Version: 0.2.17
+- Spec Version: 0.2.18
 - Merge Strategy: auto-merge
 
 ## 1. System Modules Overview

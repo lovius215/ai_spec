@@ -303,7 +303,8 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
             `uml/${f} 起訖標記不一致 (@start${startMatches[0][1]} 與 @end${endMatches[0][1]})`
           );
         } else {
-          const bodyMatch = pumlNoComments.match(/^[ \t]*@start\w+[^\r\n]*\r?\n([\s\S]*?)\r?\n[ \t]*@end\w+/im);
+          const diagramType = startMatches[0][1].toLowerCase();
+          const bodyMatch = pumlNoComments.match(/^[ \t]*@start\w+[^\r\n]*\r?\n([\s\S]*?)(?:\r?\n|[ \t]+)[ \t]*@end\w+/im);
           const bodyText = bodyMatch ? bodyMatch[1] : "";
           const strippedComments = bodyText
             .split(/\r?\n/)
@@ -317,11 +318,14 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
           if (!strippedComments.trim()) {
             issues.push(`uml/${f} 圖表內容為空，請補上具體 UML 內容`);
           } else {
-            const withoutStrings = strippedComments
-              .replace(/"(?:\\.|[^"\\])*"/g, "")
-              .replace(/(?:[|}o]{1,2}\s*[-.]{2,}\s*[|{o]{0,2}|[|}o]{0,2}\s*[-.]{2,}\s*[|{o]{1,2})/g, " -- ");
-            const openBraces = (withoutStrings.match(/\{/g) || []).length;
-            const closeBraces = (withoutStrings.match(/\}/g) || []).length;
+            let braceCheckTarget = strippedComments.replace(/\{\{[^}\r\n]*\}\}/g, "");
+            if (diagramType !== "salt") {
+              braceCheckTarget = braceCheckTarget
+                .replace(/"(?:\\.|[^"\\\r\n])*"/g, "")
+                .replace(/(?:[|}o]{1,2}[ \t]*[-.]{2,}[ \t]*[|{o]{0,2}|[|}o]{0,2}[ \t]*[-.]{2,}[ \t]*[|{o]{1,2})/g, " -- ");
+            }
+            const openBraces = (braceCheckTarget.match(/\{/g) || []).length;
+            const closeBraces = (braceCheckTarget.match(/\}/g) || []).length;
             if (openBraces !== closeBraces) {
               issues.push(`uml/${f} 大括號不成對 ({=${openBraces}, }=${closeBraces})`);
             }
@@ -375,9 +379,13 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
     if (!explicitNoApi && (!/^info\s*:/m.test(openapiText) || !/^\s+title\s*:/m.test(openapiText) || !/^\s+version\s*:/m.test(openapiText))) {
       issues.push("openapi.yaml 缺少 info / title / version 必要欄位");
     }
-    const titleLineMatch = openapiText.match(/^\s*title\s*:[ \t]*(?!["'\s])([^\n]*)$/m);
-    if (titleLineMatch && /:[ \t]/.test(titleLineMatch[1].replace(/\s+#.*$/, ""))) {
-      issues.push("openapi.yaml 的 title 欄位含未加引號的冒號，將導致 YAML 解析失敗");
+    for (const tm of openapiText.matchAll(/^[ \t]*title\s*:[ \t]*([^\n]*)$/gm)) {
+      const rawTitleVal = tm[1].replace(/\s+#.*$/, "").trim();
+      if (!rawTitleVal || /^["'{[|>]/.test(rawTitleVal)) continue;
+      if (/:[ \t]/.test(rawTitleVal)) {
+        issues.push("openapi.yaml 的 title 欄位含未加引號的冒號，將導致 YAML 解析失敗");
+        break;
+      }
     }
     const yamlLines = openapiText.split(/\r?\n/);
     let hasTabIndent = false;
@@ -1334,12 +1342,97 @@ function isDraftSpecDir(dirAbs, dirName) {
   );
 }
 
+function extractSrsVersion(srsText) {
+  if (!srsText) return null;
+  const firstSectionIdx = String(srsText).search(/^##\s+/m);
+  const headerSlice = (firstSectionIdx >= 0 ? String(srsText).slice(0, firstSectionIdx) : String(srsText)).replace(
+    /^ {0,3}(`{3,}|~{3,})[\s\S]*?^ {0,3}\1\s*$/gm,
+    ""
+  );
+  const m = headerSlice.match(
+    /^(?:[-*>]\s*)?(?:\*\*)?(?:最新版本|版本|Latest\s*Version|Version|最新バージョン|バージョン|최신\s*버전|버전)(?:\*\*)?\s*[：:]\*{0,2}\s*(.+)$/im
+  );
+  if (!m) return null;
+  const val = m[1].trim().replace(/^[`*]+|[`*]+$/g, "").trim();
+  if (!val || /^(?:\{\{.+\}\}|-|無|无|なし|없음|none|n\/a|tbd|todo|待補充|待补充|未定|미정)[。.]?$/i.test(val)) {
+    return null;
+  }
+  return val;
+}
+
+function extractLatestHistoryRow(historyText) {
+  if (!historyText) return null;
+  const lines = String(historyText).split(/\r?\n/);
+  const dataRows = [];
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed.startsWith("|")) continue;
+    const cells = trimmed
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((c) => c.trim().replace(/^[`*]+|[`*]+$/g, "").trim());
+    if (cells.length < 2) continue;
+    if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
+    if (/^(?:版本|Version|バージョン|버전)$/i.test(cells[0])) continue;
+    dataRows.push(cells);
+  }
+  if (dataRows.length === 0) return null;
+  const last = dataRows[dataRows.length - 1];
+  const cleanCell = (v) =>
+    !v || /^(?:\{\{.+\}\}|-|無|无|なし|없음|none|n\/a|tbd|todo|待補充|待补充|未定|미정)[。.]?$/i.test(v)
+      ? null
+      : v;
+  return {
+    version: cleanCell(last[0]),
+    status: cleanCell(last[last.length - 1])
+  };
+}
+
+function validateRequirementWarnings(reqAbsDir, reqDirName) {
+  const warnings = [];
+  const srsAbs = path.join(reqAbsDir, "srs.md");
+  const histAbs = path.join(reqAbsDir, "history.md");
+  if (!isExistingFile(srsAbs) || !isExistingFile(histAbs)) {
+    return warnings;
+  }
+  const srsText = fs.readFileSync(srsAbs, "utf8");
+  const historyText = fs.readFileSync(histAbs, "utf8");
+  const srsVer = extractSrsVersion(srsText);
+  const srsSt = extractStatusFromContent(srsText);
+  const histLast = extractLatestHistoryRow(historyText);
+  if (!histLast) return warnings;
+
+  const normVer = (v) => String(v || "").trim().replace(/^v/i, "").toLowerCase();
+  const statusCategory = (st) => {
+    const s = String(st || "").trim();
+    if (/^(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안)/i.test(s)) return "pending";
+    if (/^(?:已審核|已核准|已確認|Approved|Confirmed|已审核|已确认|承認済み|승인됨)/i.test(s)) return "approved";
+    if (/^(?:已棄用|Deprecated|已弃用|廃止|폐기됨)/i.test(s)) return "deprecated";
+    return s.toLowerCase();
+  };
+
+  const versionMismatch = Boolean(srsVer && histLast.version && normVer(srsVer) !== normVer(histLast.version));
+  const statusMismatch = Boolean(srsSt && histLast.status && statusCategory(srsSt) !== statusCategory(histLast.status));
+  if (versionMismatch || statusMismatch) {
+    warnings.push({
+      reqDirName,
+      rule: "SRS_HISTORY_MISMATCH",
+      file: `project/${reqDirName}/srs.md`,
+      msg: `srs.md (${srsSt || "-"} / ${srsVer || "-"}) 與 history.md 最後一列 (${histLast.status || "-"} / ${histLast.version || "-"}) 不一致，請同步更新並檢查 db-schema.md 與 handoff.md 的狀態`,
+      fixHint: "請同步對齊 srs.md 檔頭的狀態／版本與 history.md 最後一列，並確認 db-schema.md 與 handoff.md 的狀態一致。"
+    });
+  }
+  return warnings;
+}
+
 function validateRequirementsContent(cwd, options = {}) {
-  const { silent = false } = options;
+  const { silent = false, warningsOut = null } = options;
   const projectDir = path.join(cwd, "project");
   if (!isExistingDir(projectDir)) return [];
 
   const allIssues = [];
+  const allWarnings = [];
   const entries = fs.readdirSync(projectDir, { withFileTypes: true });
   let reqCount = 0;
   let draftCount = 0;
@@ -1354,6 +1447,7 @@ function validateRequirementsContent(cwd, options = {}) {
           classifyRequirementIssue(it.reqDirName, it.msg)
         )
       );
+      allWarnings.push(...validateRequirementWarnings(dirAbs, entry.name));
     } else if (isDraftSpecDir(dirAbs, entry.name)) {
       draftCount += 1;
       allIssues.push(
@@ -1361,7 +1455,12 @@ function validateRequirementsContent(cwd, options = {}) {
           classifyRequirementIssue(it.reqDirName, it.msg)
         )
       );
+      allWarnings.push(...validateRequirementWarnings(dirAbs, entry.name));
     }
+  }
+
+  if (Array.isArray(warningsOut)) {
+    warningsOut.push(...allWarnings);
   }
 
   if (!silent) {
@@ -1374,6 +1473,12 @@ function validateRequirementsContent(cwd, options = {}) {
       console.log(
         `需求內容檢查: OK (${reqCount} 個已歸檔需求${draftCount > 0 ? `、${draftCount} 個草稿` : ""})`
       );
+    }
+    if (allWarnings.length > 0) {
+      console.log(`版本／狀態一致性檢查: WARNING (發現 ${allWarnings.length} 項不一致)`);
+      for (const w of allWarnings) {
+        console.log(`  - [${w.reqDirName}] ${w.msg}`);
+      }
     }
   }
 
@@ -1437,14 +1542,15 @@ function runCheck(cwd, isSourceRepoFlag, packageVersion, showStatusFn, args = []
   const dupOk = asJson ? dupRes.length === 0 : dupRes;
   const indexRes = checkIndexSync(cwd, { silent: asJson });
   const indexSyncOk = asJson ? indexRes.ok : indexRes;
-  const contentIssues = validateRequirementsContent(cwd, { silent: asJson });
+  const contentWarnings = [];
+  const contentIssues = validateRequirementsContent(cwd, { silent: asJson, warningsOut: contentWarnings });
   const scopeLock = checkMultiReqScopeLock(cwd, { allowMultiReq, strict, silent: asJson });
 
   const hasError =
     !dupOk ||
     !indexSyncOk ||
     contentIssues.length > 0 ||
-    (strict && (verRes.status !== "ok" || hasLegacySkills || hasLegacyRules || !scopeLock.ok));
+    (strict && (verRes.status !== "ok" || hasLegacySkills || hasLegacyRules || !scopeLock.ok || contentWarnings.length > 0));
 
   if (hasError) {
     process.exitCode = 1;
@@ -1458,6 +1564,16 @@ function runCheck(cwd, isSourceRepoFlag, packageVersion, showStatusFn, args = []
       message: it.msg,
       fixHint: it.fixHint
     }));
+    const structuredWarnings = contentWarnings.map((w) => ({
+      rule: w.rule,
+      reqDir: w.reqDirName,
+      file: w.file,
+      message: w.msg,
+      fixHint: w.fixHint
+    }));
+    if (strict) {
+      structuredIssues.push(...structuredWarnings);
+    }
     if (asJson && dupRes.length > 0) {
       for (const dup of dupRes) {
         structuredIssues.push({
@@ -1534,6 +1650,7 @@ function runCheck(cwd, isSourceRepoFlag, packageVersion, showStatusFn, args = []
           duplicateIds: dupRes,
           indexSync: indexRes,
           scopeLock,
+          warnings: structuredWarnings,
           issues: structuredIssues
         },
         null,

@@ -105,6 +105,22 @@ function sanitizeSvg(svg) {
       return full;
     }
   );
+  // Remove fixed pixel width/height in <svg style="..."> so PDF CSS max-width: 100% can scale wide diagrams down cleanly
+  out = out.replace(/<svg\b([^>]*)>/i, (full, attrs) => {
+    const updatedAttrs = attrs.replace(
+      /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i,
+      (styleAttr, dq, sq) => {
+        const rawStyle = dq !== undefined ? dq : sq || "";
+        const cleanedStyle = rawStyle
+          .split(";")
+          .map((decl) => decl.trim())
+          .filter((decl) => decl && !/^(?:width|height)\s*:/i.test(decl))
+          .join(";");
+        return cleanedStyle ? `style="${cleanedStyle}"` : "";
+      }
+    );
+    return `<svg${updatedAttrs}>`;
+  });
   return out;
 }
 
@@ -139,13 +155,24 @@ function renderPlantUmlToSvg(source, options = {}) {
   if (localBin.status === 0 && localBin.stdout.trim()) {
     const plantumlBin = pickPreferredWinBin(localBin.stdout);
     const isWinBatch = process.platform === "win32" && /\.(?:bat|cmd)$/i.test(plantumlBin);
+    const defaultPumlFont =
+      process.platform === "darwin"
+        ? "PingFang TC"
+        : process.platform === "win32"
+          ? "Microsoft JhengHei"
+          : "Noto Sans CJK TC";
+    const plantumlArgs = ["-tsvg", "-pipe", "-charset", "UTF-8"];
+    if (!/skinparam\s+defaultFontName\b/i.test(source)) {
+      plantumlArgs.push(`-SdefaultFontName=${defaultPumlFont}`);
+    }
+    const quotedWinArgs = plantumlArgs.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg)).join(" ");
     const res = isWinBatch
       ? spawnSync(
           process.env.ComSpec || "cmd.exe",
-          ["/d", "/s", "/c", `"${plantumlBin}" -tsvg -pipe -charset UTF-8`],
+          ["/d", "/s", "/c", `"${plantumlBin}" ${quotedWinArgs}`],
           { input: source, encoding: "utf8", timeout: 10000, windowsVerbatimArguments: true }
         )
-      : spawnSync(plantumlBin, ["-tsvg", "-pipe", "-charset", "UTF-8"], {
+      : spawnSync(plantumlBin, plantumlArgs, {
           input: source,
           encoding: "utf8",
           timeout: 10000
@@ -404,18 +431,25 @@ function markdownToHtmlBody(markdown, options = {}) {
         rows.push(parseTableRow(lines[i]));
         i++;
       }
+      const nowrapCols = headers.map((h) =>
+        /^(?:版本|Version|バージョン|버전|日期|Date|日付|날짜|異動類型|异动类型|變更類型|変更種別|변경\s*유형|Type|狀態|状态|ステータス|상태|Status|Nullable|編號|编号|ID)$/i.test(
+          String(h || "").replace(/[*_`]/g, "").trim()
+        )
+      );
       let tableHtml = "<table><thead><tr>";
       headers.forEach((h, idx) => {
         const align = alignments[idx] || "left";
-        tableHtml += `<th style="text-align:${align}">${parseInline(h)}</th>`;
+        const cls = nowrapCols[idx] ? ' class="nowrap"' : "";
+        tableHtml += `<th${cls} style="text-align:${align}">${parseInline(h)}</th>`;
       });
       tableHtml += "</tr></thead><tbody>";
       for (const row of rows) {
         tableHtml += "<tr>";
         headers.forEach((_, idx) => {
           const align = alignments[idx] || "left";
+          const cls = nowrapCols[idx] ? ' class="nowrap"' : "";
           const cellVal = row[idx] !== undefined ? row[idx] : "";
-          tableHtml += `<td style="text-align:${align}">${parseInline(cellVal)}</td>`;
+          tableHtml += `<td${cls} style="text-align:${align}">${parseInline(cellVal)}</td>`;
         });
         tableHtml += "</tr>";
       }
@@ -598,6 +632,8 @@ function buildHtmlDocument(title, markdownContent, options = {}) {
       margin: 0 0 8pt 0;
       orphans: 3;
       widows: 3;
+      font-variant-ligatures: none;
+      font-feature-settings: "liga" 0, "calt" 0;
     }
     ul, ol {
       margin: 0 0 10pt 0;
@@ -621,7 +657,12 @@ function buildHtmlDocument(title, markdownContent, options = {}) {
       border: 1px solid #d1d5db;
       padding: 6pt 8pt;
       vertical-align: top;
-      word-break: break-word;
+      word-break: normal;
+      overflow-wrap: break-word;
+    }
+    th.nowrap, td.nowrap {
+      white-space: nowrap;
+      word-break: normal;
     }
     th {
       background-color: #f3f4f6;
@@ -632,12 +673,16 @@ function buildHtmlDocument(title, markdownContent, options = {}) {
       background-color: #f9fafb;
     }
     code {
-      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace;
+      font-family: "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", "PingFang TC", "Noto Sans Mono CJK TC", "Microsoft JhengHei", monospace;
       font-size: 9pt;
       background-color: #f3f4f6;
       padding: 1.5pt 4pt;
       border-radius: 3pt;
       color: #b91c1c;
+      font-variant-ligatures: none;
+      font-feature-settings: "liga" 0, "calt" 0;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
     }
     .code-block {
       margin: 8pt 0 12pt 0;
@@ -652,7 +697,7 @@ function buildHtmlDocument(title, markdownContent, options = {}) {
       background-color: #e2e8f0;
       color: #475569;
       font-size: 8pt;
-      font-family: "SFMono-Regular", Consolas, monospace;
+      font-family: "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
       padding: 2pt 8pt;
       border-bottom: 1px solid #cbd5e1;
       text-transform: uppercase;
@@ -663,13 +708,23 @@ function buildHtmlDocument(title, markdownContent, options = {}) {
       overflow-x: auto;
       white-space: pre-wrap;
       word-wrap: break-word;
+      word-break: break-word;
+      overflow-wrap: break-word;
+      tab-size: 2;
+      font-variant-ligatures: none;
+      font-feature-settings: "liga" 0, "calt" 0;
     }
     pre code {
+      display: block;
       background: transparent;
       padding: 0;
       color: #1e293b;
       font-size: 8.5pt;
       line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: break-word;
+      tab-size: 2;
     }
     blockquote {
       margin: 8pt 0 12pt 0;
@@ -709,18 +764,23 @@ function buildHtmlDocument(title, markdownContent, options = {}) {
       break-before: page;
     }
     .uml-diagram {
-      margin: 10pt 0 14pt 0;
-      padding: 10pt;
+      margin: 8pt 0 12pt 0;
+      padding: 8pt;
       border: 1px solid #e5e7eb;
       border-radius: 5pt;
       background-color: #ffffff;
       text-align: center;
       page-break-inside: avoid;
       break-inside: avoid;
+      overflow: hidden;
     }
     .uml-diagram svg {
-      max-width: 100%;
-      height: auto;
+      display: block;
+      margin: 0 auto;
+      max-width: 100% !important;
+      width: auto !important;
+      height: auto !important;
+      max-height: 210mm !important;
     }
     a {
       color: #2563eb;

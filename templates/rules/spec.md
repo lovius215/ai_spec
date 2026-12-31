@@ -42,3 +42,8 @@ Then 系統應產生可驗證結果
 - 待確認事項不可混入正式需求。
 - 每個待確認事項需說明影響範圍。
 - 待確認事項解決後，需更新 `history.md`。
+
+## OpenAPI Schema 欄位說明規則
+- `openapi.yaml` 中 `components.schemas` 的每個欄位（`properties`）與共用物件必須提供簡潔明確的 `description`（說明業務含義、單位、列舉值或格式限制），建議搭配 `example`。
+- 禁止只使用 YAML `#` 註解取代 `description`（避免轉成 JSON 或匯入 Swagger / AI 開發工具時說明遺失）。
+- 若 `description`、`example` 或 `title` 的值包含冒號 `:` 或 `$` 等字元，必須加上雙引號（例如 `description: "狀態：已確認"`），避免 YAML 解析錯誤。

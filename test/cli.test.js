@@ -2810,7 +2810,7 @@ test("#38 regression audit fixes: mindmap PlantUML colors, table FK & case-insen
     assert.equal(hookRenumberFin.status, 0, hookRenumberFin.stderr + hookRenumberFin.stdout);
     assert.equal(fs.existsSync(path.join(workA, "project", "REQ-003-req-a", "srs.md")), true);
 
-    // Revise REQ-002 in workA, push & auto-merge (deleting origin/feat/REQ-002-req-b), while mark backtick-wrapped 已審核 on srs/handoff/db-schema
+    // Revise REQ-002 in workA, push & auto-merge (deleting origin/feat/REQ-002-req-b), while mark backtick-wrapped 已審核 on srs/handoff/db-schema and sync history.md
     for (const rel of ["srs.md", "handoff.md", "db-schema.md"]) {
       const fp = path.join(workA, "project", "REQ-002-req-b", rel);
       fs.writeFileSync(
@@ -2819,6 +2819,8 @@ test("#38 regression audit fixes: mindmap PlantUML colors, table FK & case-insen
         "utf8"
       );
     }
+    const hist2Fp = path.join(workA, "project", "REQ-002-req-b", "history.md");
+    fs.writeFileSync(hist2Fp, fs.readFileSync(hist2Fp, "utf8").replace("| 待確認 |", "| 已審核 |"), "utf8");
     execFileSync("git", ["add", "-A"], { cwd: workA });
     execFileSync("git", ["commit", "-m", "docs(REQ-002): approve all three files"], { cwd: workA, env: shimEnv });
     execFileSync("git", ["push", "origin", "main"], { cwd: workA });
@@ -2833,6 +2835,7 @@ test("#38 regression audit fixes: mindmap PlantUML colors, table FK & case-insen
 
     // cloneB fetches while feat/REQ-002-req-b exists on remote, then workA finishes finalizing & deletes remote feat/REQ-002-req-b
     execFileSync("git", ["fetch", "origin"], { cwd: cloneB });
+    fs.writeFileSync(hist2Fp, fs.readFileSync(hist2Fp, "utf8").replace("| 已審核 |", "| 待確認 |"), "utf8");
     fs.writeFileSync(path.join(workA, "fresh-on-main.txt"), "v2\n", "utf8");
     execFileSync("git", ["add", "-A"], { cwd: workA });
     execFileSync("git", ["commit", "-m", "docs(REQ-002): v2 revision"], { cwd: workA, env: shimEnv });
@@ -2900,6 +2903,11 @@ test("#39 deprecate & restore lifecycle: reject drafts, guard 1-hop dependents, 
     fs.writeFileSync(
       path.join(draftDir, "handoff.md"),
       `# 開發交接摘要 - {{REQ_ID}} ${name}\n\n- 狀態：已審核\n\n## UI 範圍\n\n無 UI 介面需求\n\n## API 契約\n\n- GET ${apiPath}\n\n## DB 變更\n\n- ${tableName}\n\n## 驗收條件\n\n- 成功回傳 200\n`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(draftDir, "history.md"),
+      `# 版本歷程 - {{REQ_ID}} ${name}\n\n| 版本 | 日期 | 變更摘要 | 狀態 |\n|---|---|---|---|\n| v0.1 | 2026-12-31 | 完成規格確認 | 已審核 |\n`,
       "utf8"
     );
   };
@@ -3291,6 +3299,11 @@ test("#41 Tier-1 upgrades: API path param normalization, sensitive-domain denois
       ].join("\n"),
       "utf8"
     );
+    fs.writeFileSync(
+      path.join(req1Draft, "history.md"),
+      "# 版本歷程 - {{REQ_ID}} user-view\n\n| 版本 | 日期 | 變更摘要 | 狀態 |\n|---|---|---|---|\n| v0.1 | 2026-12-31 | 完成規格確認 | 已審核 |\n",
+      "utf8"
+    );
     const fin1 = runCli(tmpDir, ["finalize", "--name", "user-view"]);
     assert.equal(fin1.status, 0, fin1.stderr + fin1.stdout);
 
@@ -3331,6 +3344,11 @@ test("#41 Tier-1 upgrades: API path param normalization, sensitive-domain denois
     fs.writeFileSync(
       path.join(req2Draft, "handoff.md"),
       "# Handoff - {{REQ_ID}} user-billing\n\n- 狀態：已審核\n\n## UI 範圍\n無 UI 介面需求\n\n## API 契約\n- GET /api/v1/users/{userId}\n\n## DB 變更\n- users (+phone, alter status)\n\n## 驗收條件\n- 成功回傳 200\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(req2Draft, "history.md"),
+      "# 版本歷程 - {{REQ_ID}} user-billing\n\n| 版本 | 日期 | 變更摘要 | 狀態 |\n|---|---|---|---|\n| v0.1 | 2026-12-31 | 完成規格確認 | 已審核 |\n",
       "utf8"
     );
     const fin2 = runCli(tmpDir, ["finalize", "--name", "user-billing"]);
@@ -4112,4 +4130,170 @@ test("#47 regression tests for PDF, Instructions, Symlink Rules, and Windows/She
     assert.ok(raw.includes("\r\n"), `${bat} must use CRLF line endings`);
     assert.equal(/(^|[^\r])\n/.test(raw), false, `${bat} must not contain lone LF`);
   }
+});
+
+test("#48 Salt wireframe braces, OpenAPI flow mapping title, PDF SVG/JSON CSS, and srs/history consistency check", (t) => {
+  const { validateSingleRequirementDir } = require("../src/validator");
+  const { buildHtmlDocument, sanitizeSvg } = require("../src/pdf");
+
+  const dir = makeTempDir("sa-spec-48-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.equal(runCli(dir, ["init", "--lang", "zh-TW"]).status, 0);
+  assert.equal(runCli(dir, ["new", "--name", "coupon-ui"]).status, 0);
+  assert.equal(runCli(dir, ["finalize", "--name", "coupon-ui"]).status, 0);
+
+  const reqDir = path.join(dir, "project", "REQ-001-coupon-ui");
+
+  // 1. Salt wireframe with nested {+ ... }, {# ... }, ---- dividers, {{REQ_ID}}, and 15" literal quote
+  fs.writeFileSync(
+    path.join(reqDir, "uml", "wireframe.puml"),
+    [
+      "@startsalt",
+      "{+",
+      "  {{REQ_ID}} 優惠券設定 (15\" 寬版)",
+      "  {#",
+      "    名稱 | 門檻 | 折扣",
+      "    滿額折 | 500 | 50",
+      "  }",
+      "  ----",
+      "  {",
+      "    [取消] | [儲存]",
+      "  }",
+      "  ----",
+      "}",
+      "@endsalt"
+    ].join("\n"),
+    "utf8"
+  );
+
+  // 2. OpenAPI YAML with single-line flow mapping on `title:` schema property
+  fs.writeFileSync(
+    path.join(reqDir, "openapi.yaml"),
+    [
+      "openapi: 3.0.3",
+      "info:",
+      '  title: "Coupon API"',
+      "  version: 1.0.0",
+      "paths:",
+      "  /coupons:",
+      "    post:",
+      "      responses:",
+      "        '200':",
+      "          description: OK",
+      "components:",
+      "  schemas:",
+      "    Coupon:",
+      "      type: object",
+      "      properties:",
+      '        title: { type: string, example: "滿 $500 折 $50" }'
+    ].join("\n"),
+    "utf8"
+  );
+
+  fs.writeFileSync(
+    path.join(reqDir, "srs.md"),
+    [
+      "# REQ-001 優惠券設定",
+      "",
+      "- 狀態：待確認",
+      "- 最新版本：v0.1",
+      "",
+      "## 摘要",
+      "設定優惠券。",
+      "",
+      "## 功能需求",
+      "POST /coupons 建立優惠券。",
+      "",
+      "## 驗收條件",
+      "- 可建立優惠券。"
+    ].join("\n"),
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(reqDir, "handoff.md"),
+    [
+      "# 交接摘要",
+      "",
+      "- 狀態：待確認",
+      "",
+      "## API 契約",
+      "POST /coupons",
+      "",
+      "## DB 變更",
+      "coupons",
+      "",
+      "## UI / 畫面規格",
+      "參考 `uml/wireframe.puml`",
+      "",
+      "## 驗收條件",
+      "- 可建立優惠券。"
+    ].join("\n"),
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(reqDir, "db-schema.md"),
+    "# DB Schema\n\n- 狀態：待確認\n\n## coupons\n\n| 欄位 | 型別 |\n|---|---|\n| id | BIGINT |\n",
+    "utf8"
+  );
+
+  const issues = validateSingleRequirementDir(reqDir, "REQ-001-coupon-ui", { isDraft: true }).map((i) => i.msg);
+  assert.ok(!issues.some((m) => /wireframe\.puml|大括號不成對/.test(m)), `Salt wireframe should pass: ${issues.join("; ")}`);
+  assert.ok(!issues.some((m) => /title 欄位含未加引號的冒號/.test(m)), `Flow mapping title should pass: ${issues.join("; ")}`);
+
+  // 3 & 4. SVG inline width/height style stripping + PDF CSS responsive SVG & ligature/JSON wrapping rules
+  const scaledSvg = sanitizeSvg('<svg viewBox="0 0 1200 400" style="width:1200px;height:400px;background:#FFFFFF;" width="1200px" height="400px"><text>否</text></svg>');
+  assert.doesNotMatch(scaledSvg, /width:1200px|height:400px/i);
+  assert.match(scaledSvg, /background:#FFFFFF/);
+
+  const pdfHtml = buildHtmlDocument(
+    "PDF CSS",
+    '`400 Bad Request` `FR-01`\n\n```json\n{\n  "ok": true\n}\n```\n\n| 版本 | 日期 | 異動摘要 | 狀態 |\n|---|---|---|---|\n| v0.1 | 2026-12-31 | 初版建立 | 待確認 |\n',
+    {
+      noUmlRender: true,
+      lang: "zh-TW"
+    }
+  );
+  assert.match(pdfHtml, /font-variant-ligatures:\s*none/);
+  assert.match(pdfHtml, /box-decoration-break:\s*clone/);
+  assert.match(pdfHtml, /max-width:\s*100%\s*!important;\s*width:\s*auto\s*!important;\s*height:\s*auto\s*!important;\s*max-height:\s*210mm\s*!important;/);
+  assert.match(pdfHtml, /tab-size:\s*2/);
+  assert.match(pdfHtml, /th\.nowrap,\s*td\.nowrap\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(pdfHtml, /<td class="nowrap" style="text-align:left">v0\.1<\/td>/);
+  assert.match(pdfHtml, /<td class="nowrap" style="text-align:left">2026-12-31<\/td>/);
+
+  // 5. srs.md vs history.md version/status consistency check
+  const wfPath = path.join(reqDir, "uml", "wireframe.puml");
+  fs.writeFileSync(wfPath, fs.readFileSync(wfPath, "utf8").replace("{{REQ_ID}}", "REQ-001"), "utf8");
+  fs.writeFileSync(
+    path.join(reqDir, "history.md"),
+    "| 版本 | 日期 | 異動類型 | 異動摘要 | 影響範圍 | 狀態 |\n|---|---|---|---|---|---|\n| v0.2 | 2026-12-31 | 修訂 | 確認規格 | SRS | 已確認 |\n",
+    "utf8"
+  );
+
+  // Non-strict: outputs WARNING but keeps exit code 0
+  const warnRes = runCli(dir, ["check"]);
+  assert.equal(warnRes.status, 0, warnRes.stdout + warnRes.stderr);
+  assert.match(warnRes.stdout, /WARNING/);
+  assert.match(warnRes.stdout, /db-schema\.md 與 handoff\.md/);
+
+  // Strict: fails with exit code 1 and SRS_HISTORY_MISMATCH
+  const strictRes = runCli(dir, ["check", "--strict", "--json"]);
+  assert.equal(strictRes.status, 1, strictRes.stdout);
+  const strictJson = JSON.parse(strictRes.stdout);
+  assert.equal(strictJson.ok, false);
+  assert.ok(strictJson.issues.some((i) => i.rule === "SRS_HISTORY_MISMATCH"));
+
+  // Align srs.md to v0.2 / 已確認 (and handoff/db-schema status) -> strict passes
+  fs.writeFileSync(
+    path.join(reqDir, "srs.md"),
+    fs.readFileSync(path.join(reqDir, "srs.md"), "utf8")
+      .replace("- 狀態：待確認", "- 狀態：已確認")
+      .replace("- 最新版本：v0.1", "- 最新版本：v0.2"),
+    "utf8"
+  );
+  const passStrict = runCli(dir, ["check", "--strict", "--json"]);
+  assert.equal(passStrict.status, 0, passStrict.stdout);
+  const passJson = JSON.parse(passStrict.stdout);
+  assert.equal(passJson.ok, true);
+  assert.equal(passJson.warnings.length, 0);
 });
