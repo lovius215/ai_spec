@@ -1,7 +1,15 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { extractSpecVersion, extractStatusFromContent, parseIndexRows, splitIndexCells } = require("./i18n");
+const {
+  PENDING_STATUS_RE,
+  APPROVED_STATUS_RE,
+  DEPRECATED_STATUS_RE,
+  extractSpecVersion,
+  extractStatusFromContent,
+  parseIndexRows,
+  splitIndexCells
+} = require("./i18n");
 const { detectPdfEnvironment } = require("./pdf");
 
 const DEPRECATED_DIR_NAME = "_deprecated";
@@ -481,10 +489,9 @@ function validateSingleRequirementDir(reqAbsDir, reqDirName, options = {}) {
   const srsStatus = srsText !== undefined ? extractStatusFromContent(srsText) : null;
   const handoffStatus = handoffText !== undefined ? extractStatusFromContent(handoffText) : null;
   const dbStatus = dbText !== undefined ? extractStatusFromContent(dbText) : null;
-  const isPendingStatus = (st) =>
-    /^(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안)/i.test(String(st || "").trim());
-  const isApprovedStatus = (st) => /^(?:已審核|已核准|Approved|已审核|承認済み|승인됨)/i.test(String(st || "").trim());
-  const isDeprecatedStatus = (st) => /^(?:已棄用|Deprecated|已弃用|廃止|폐기됨)/i.test(String(st || "").trim());
+  const isPendingStatus = (st) => PENDING_STATUS_RE.test(String(st || "").trim());
+  const isApprovedStatus = (st) => APPROVED_STATUS_RE.test(String(st || "").trim());
+  const isDeprecatedStatus = (st) => DEPRECATED_STATUS_RE.test(String(st || "").trim());
   for (const [fName, fSt] of [
     ["srs.md", srsStatus],
     ["handoff.md", handoffStatus],
@@ -1406,9 +1413,9 @@ function validateRequirementWarnings(reqAbsDir, reqDirName) {
   const normVer = (v) => String(v || "").trim().replace(/^v/i, "").toLowerCase();
   const statusCategory = (st) => {
     const s = String(st || "").trim();
-    if (/^(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안)/i.test(s)) return "pending";
-    if (/^(?:已審核|已核准|已確認|Approved|Confirmed|已审核|已确认|承認済み|승인됨)/i.test(s)) return "approved";
-    if (/^(?:已棄用|Deprecated|已弃用|廃止|폐기됨)/i.test(s)) return "deprecated";
+    if (PENDING_STATUS_RE.test(s)) return "pending";
+    if (APPROVED_STATUS_RE.test(s)) return "approved";
+    if (DEPRECATED_STATUS_RE.test(s)) return "deprecated";
     return s.toLowerCase();
   };
 

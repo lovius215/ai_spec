@@ -162,7 +162,7 @@ project/
 docs(REQ-001): 需求名稱 - 簡短需求說明
 ```
 
-只要 Git repository 有設定 remote（例如 `origin`），在 `spec:commit` 歸檔時必須先將目前分支推送至 remote 並同步遠端狀態，接著查詢主分支最新版號（既有修訂保留原號）並完成定號歸檔。預設為 `auto-merge` 模式：自動合併回主分支、推送至 remote 並刪除已合併的 feature 分支；若遠端主分支受保護導致推送失敗，則自動退回並保留 feature 分支供建立 PR（若指定 `--pr` 或 `合併策略：pr` 則不直接動主分支）。
+只要 Git repository 有設定 remote（例如 `origin`），在 `spec:commit` 歸檔時必須先執行 `sa-spec instructions commit` 檢查 `pagesDeploy`（若為 `unset` 則初次詢問使用者是否啟用 GitHub / GitLab / Bitbucket Pages 自動部署並透過 `--pages` 記錄於 `project/system-spec.md`，已設定者不再重複詢問），接著將目前分支推送至 remote 並同步遠端狀態，再查詢主分支最新版號（既有修訂保留原號）完成定號歸檔。預設為 `auto-merge` 模式：自動合併回主分支、推送至 remote 並刪除已合併的 feature 分支；若遠端主分支受保護導致推送失敗，則自動退回並保留 feature 分支供建立 PR（若指定 `--pr` 或 `合併策略：pr` 則不直接動主分支）。
 
 ## 狀態機
 

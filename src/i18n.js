@@ -81,6 +81,8 @@ const LANG_COPY = {
       "`AGENTS.md`：AI 協作入口與核心紅線規範。",
       "`project/system-spec.md`：系統總體概覽、鎖定語言與規範版本。",
       "`project/index.md`：需求總索引（可透過 `sa-spec reindex` 自動重建）。",
+      "`project/refs.md`：Table / API ↔ 需求雙向關聯對照表。",
+      "`project/master-schema.md`：現行系統 DB Schema 欄位快照。",
       "`project/REQ-xxx-<name>/`：已確認歸檔的需求規格（含 `srs.md`、`uml/`、`openapi.yaml`、`db-schema.md`、`handoff.md`、`history.md`）。"
     ],
     readmeCmdsTitle: "常用指令",
@@ -88,6 +90,8 @@ const LANG_COPY = {
       "`sa-spec instructions <init|propose|analyze|commit|deprecate|restore|pdf|map>`：讀取對應階段流程與完整分析規範",
       "`sa-spec rules [name|all]`：查詢內建補充規則",
       "`sa-spec templates [name] [--lang <code>]`：讀取內建規格範本",
+      "`sa-spec ui [--port 4310] [--export [dir]]`：開啟本機 Web 規格工作台或匯出靜態 Pages 網站",
+      "`sa-spec pages [--provider github|gitlab|bitbucket|none]`：設定靜態 Pages 自動部署",
       "`sa-spec check`：檢查專案結構、規範版本、需求交付物完整性與重複序號",
       "`sa-spec map [--focus <target>] [--puml] [--html]`：檢視全專案關聯與 1-hop / 2-hop 風險心智圖",
       "`sa-spec pdf <REQ-001|file.md>`：匯出規格書 PDF"
@@ -510,6 +514,15 @@ function extractMergeStrategy(content) {
   return "auto-merge";
 }
 
+const PENDING_STATUS_RE = /^(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안)/i;
+const APPROVED_STATUS_RE = /^(?:已審核|已核准|已確認|Approved|Confirmed|已审核|已确认|承認済み|승인됨)/i;
+const DEPRECATED_STATUS_RE = /^(?:已棄用|Deprecated|已弃用|廃止|폐기됨)/i;
+
+function getLangColon(langCode) {
+  const k = normalizeLangKey(langCode);
+  return k === "en" || k === "ko" ? ": " : "：";
+}
+
 function extractPagesDeploy(content) {
   if (!content) return "unset";
   const match = content.match(
@@ -520,13 +533,14 @@ function extractPagesDeploy(content) {
   if (/\bgithub\b/i.test(val)) return "github";
   if (/\bgitlab\b/i.test(val)) return "gitlab";
   if (/\bbitbucket\b/i.test(val)) return "bitbucket";
-  if (/\b(?:none|false|off|no|disabled)\b|不啟用|不启用|停用|無効|사용\s*안\s*함/i.test(val)) return "none";
+  if (/\b(?:none|false|off|no|disabled)\b|不啟用|不启用|停用|無効|なし|無|无|否|없음|사용\s*안\s*함/i.test(val)) return "none";
   return "unset";
 }
 
 function stampPagesDeployInContent(content, provider, langCode = "zh-TW") {
   const t = getLangStrings(langCode);
-  const line = `- ${t.pagesDeployLabel}：${provider}`;
+  const sep = getLangColon(langCode);
+  const line = `- ${t.pagesDeployLabel}${sep}${provider}`;
   const lineRegex =
     /^([-*]\s*\*{0,2}(?:Pages\s*自動部署|Pages\s*自动部署|Pages\s*自動デプロイ|Pages\s*자동\s*배포|Pages\s*Auto-Deploy)\*{0,2}[：:]\*{0,2}\s*).*$/im;
   if (lineRegex.test(content)) {
@@ -551,7 +565,8 @@ function stampPagesDeployInContent(content, provider, langCode = "zh-TW") {
 
 function stampSpecVersionInContent(content, version, langCode = "zh-TW") {
   const t = getLangStrings(langCode);
-  const versionLine = `- ${t.specVersionLabel}：${version}`;
+  const sep = getLangColon(langCode);
+  const versionLine = `- ${t.specVersionLabel}${sep}${version}`;
   const versionLineRegex =
     /^([-*]\s*\*{0,2}(?:規範版本|规范版本|仕様バージョン|사양 버전|Spec Version)\*{0,2}[：:]\*{0,2}\s*).*$/im;
   if (versionLineRegex.test(content)) {
@@ -745,14 +760,15 @@ function stripDeprecatedHandoffSection(content) {
 
 function buildSystemSpecMarkdown(langConfig, version) {
   const t = getLangStrings(langConfig.code);
+  const sep = getLangColon(langConfig.code);
   const sections = t.systemSections.map((h) => `## ${h}\n${t.tbd}.`).join("\n\n");
   return [
     `# ${t.systemOverviewTitle}`,
     "",
-    `- ${t.statusLabel}：${t.draft}`,
-    `- ${t.langLabel}：${langConfig.label}`,
-    `- ${t.specVersionLabel}：${version}`,
-    `- ${t.mergeStrategyLabel}：auto-merge`,
+    `- ${t.statusLabel}${sep}${t.draft}`,
+    `- ${t.langLabel}${sep}${langConfig.label}`,
+    `- ${t.specVersionLabel}${sep}${version}`,
+    `- ${t.mergeStrategyLabel}${sep}auto-merge`,
     "",
     sections,
     ""
@@ -785,25 +801,26 @@ function buildLocalizedReqFileContent(langCode, relType, replacements = {}, opti
   switch (relType) {
     case "srs.md": {
       const s = t.srsLabels;
+      const sep = getLangColon(langCode);
       const heading = reqName ? `# ${reqId} ${reqName} ${t.srsTitlePrefix}` : `# ${reqId} ${t.srsTitlePrefix}`;
       return [
         heading,
         "",
-        `- ${t.statusLabel}：${t.pending}`,
-        `- ${s.latestVersion}：v0.1`,
+        `- ${t.statusLabel}${sep}${t.pending}`,
+        `- ${s.latestVersion}${sep}v0.1`,
         "",
         `## ${s.summary}`,
         `${t.tbd}.`,
         "",
         `## ${s.usersGoals}`,
-        `- ${s.users}：${t.tbd}`,
-        `- ${s.goals}：${t.tbd}`,
-        `- ${s.preconditions}：${t.tbd}`,
+        `- ${s.users}${sep}${t.tbd}`,
+        `- ${s.goals}${sep}${t.tbd}`,
+        `- ${s.preconditions}${sep}${t.tbd}`,
         `- ${s.userStoryLine}`,
         "",
         `## ${s.flows}`,
-        `- ${s.mainFlow}：${t.tbd}`,
-        `- ${s.exceptionFlow}：${t.tbd}`,
+        `- ${s.mainFlow}${sep}${t.tbd}`,
+        `- ${s.exceptionFlow}${sep}${t.tbd}`,
         "",
         `## ${s.functionalReqs}`,
         `- ${t.tbd}`,
@@ -840,22 +857,25 @@ function buildLocalizedReqFileContent(langCode, relType, replacements = {}, opti
         ""
       ].join("\n");
     }
-    case "db-schema.md":
+    case "db-schema.md": {
+      const sep = getLangColon(langCode);
       return [
         `# ${reqId}${reqName ? ` ${reqName}` : ""} ${t.dbTitle}`,
         "",
-        `- ${t.statusLabel}：${t.pending}`,
+        `- ${t.statusLabel}${sep}${t.pending}`,
         "",
         ...t.dbSections.flatMap((h) => [`## ${h}`, `${t.tbd}.`, ""]),
         ""
       ]
         .join("\n")
         .trimEnd() + "\n";
-    case "handoff.md":
+    }
+    case "handoff.md": {
+      const sep = getLangColon(langCode);
       return [
         `# ${reqId}${reqName ? ` ${reqName}` : ""} ${t.handoffTitle}`,
         "",
-        `- ${t.statusLabel}：${t.pending}`,
+        `- ${t.statusLabel}${sep}${t.pending}`,
         "",
         ...t.handoffSections.flatMap((h, idx) => {
           if (idx === 0) {
@@ -876,6 +896,7 @@ function buildLocalizedReqFileContent(langCode, relType, replacements = {}, opti
       ]
         .join("\n")
         .trimEnd() + "\n";
+    }
     case "history.md":
       return [
         `# ${reqId}${reqName ? ` ${reqName}` : ""} ${t.historyTitle}`,
@@ -1101,7 +1122,7 @@ const AGENTS_LOCALIZED = {
 | \`spec:init\` | \`sci\` | 初始化 | 运行 \`sa-spec instructions init\` 与 \`sa-spec init --lang zh-CN\`。 |
 | \`spec:propose\` | \`scp\` | 提出／修订需求 | 新需求建立并切换 \`feat/<slug>\`（支持 \`--slug <ascii-slug>\`）并在 \`project/<slug>/\` 建立 \`{{REQ_ID}}\` 草案；修改已归档需求（如 \`scp REQ-001 ...\`）时自动运行 \`sa-spec revise --id REQ-xxx\` 建立 \`feat/REQ-xxx-<slug>\` 修订分支（存在 remote 时自动推送并执行风险预检）。 |
 | \`spec:analyze\` | \`sca\` | 分析与起草 | 先通过 \`sa-spec impact\` 与 \`riskMap\` 过滤相关需求并检查冲突；有冲突则只列冲突并最多提 3 个待澄清问题；无冲突才产出整套草稿。 |
-| \`spec:commit\` | \`scc\` | 确认归档 | 运行 \`sa-spec finalize --name <slug> [--auto-merge \\| --pr \\| --no-merge] [--keep-branch]\`：仅归档已确认版本（修订既有需求保留原 \`REQ-xxx\` 编号），默认自动合并回主分支、推送并删除已合并 feature 分支（若远端主分支受保护推送失败则自动退回保留分支；需走 PR 请加 \`--pr\` 或设 \`合并策略：pr\`）。 |
+| \`spec:commit\` | \`scc\` | 确认归档 | 先运行 \`sa-spec instructions commit\` 检查 \`pagesDeploy\`（若为 \`unset\` 则首次询问是否启用 Pages 自动部署并记住选择，已设定者不再重复询问）；运行 \`sa-spec finalize --name <slug> [--pages github\\|gitlab\\|bitbucket\\|none] [--auto-merge \\| --pr \\| --no-merge] [--keep-branch]\`：仅归档已确认版本（修订既有需求保留原 \`REQ-xxx\` 编号），默认自动合并回主分支、推送并删除已合并 feature 分支（若远端主分支受保护推送失败则自动退回保留分支；需走 PR 请加 \`--pr\` 或设 \`合并策略：pr\`）。 |
 | \`spec:deprecate\` | \`scd\` | 弃用与备份 | 仅限已定号需求（\`REQ-xxx\`；未定号草稿直接删除不进入备份）。检查 1-hop 依赖并获用户同意后运行 \`sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy] [--force]\`，移至 \`project/_deprecated/\`（永久保留编号）并在 \`handoff.md\` 注入 AI 移除指引（严禁 AI 自主执行 \`DROP TABLE\` / \`DROP COLUMN\` / \`TRUNCATE\` / \`DELETE\`）。 |
 | \`spec:restore\` | \`scr\` | 恢复启用 | 运行 \`sa-spec restore --id REQ-xxx\` 将 \`project/_deprecated/\` 中的需求移回 \`project/\`（保留原编号、清除弃用区块并重置状态为待确认），恢复后建议运行 \`sca\` 检查兼容性。 |
 | \`spec:pdf\` | \`spd\` | 导出 PDF | 运行 \`sa-spec pdf <target> [--split] [--online-uml \\| --no-uml-render] [--output <path>]\`。 |
@@ -1145,7 +1166,7 @@ const AGENTS_LOCALIZED = {
 | \`spec:init\` | \`sci\` | 初期化 | \`sa-spec instructions init\` および \`sa-spec init --lang ja\` を実行。 |
 | \`spec:propose\` | \`scp\` | 要件提案／改訂 | 新規要件は \`feat/<slug>\` ブランチを作成・切替（日本語名の場合は \`--slug <ascii-slug>\` 必須）し \`project/<slug>/\` に \`{{REQ_ID}}\` ドラフトを作成。既存要件の修正（例: \`scp REQ-001 ...\`）時は \`sa-spec revise --id REQ-xxx\` で \`feat/REQ-xxx-<slug>\` を作成（remote があれば自動 push ＆リスク事前チェック）。 |
 | \`spec:analyze\` | \`sca\` | 分析・起草 | \`sa-spec impact\` と \`riskMap\` で関連要件を絞り込んだ上で競合チェックを実施。競合がある場合は成果物を生成せず最大 3 つの確認質問のみ提示。競合なしの場合のみドラフトを生成。 |
-| \`spec:commit\` | \`scc\` | 確定アーカイブ | ユーザー承認済みの版のみ \`sa-spec finalize --name <slug> [--auto-merge \\| --pr \\| --no-merge] [--keep-branch]\` でアーカイブ（既存要件の改訂は元の \`REQ-xxx\` を維持）。既定で主ブランチへ自動マージ・push し feature ブランチを削除します（主ブランチ保護等で push 失敗時はブランチを保持して退避；PR 運用時は \`--pr\` を指定）。 |
+| \`spec:commit\` | \`scc\` | 確定アーカイブ | 先に \`sa-spec instructions commit\` で \`pagesDeploy\` を確認（\`unset\` の場合のみ初回に Pages 自動デプロイ要否を確認して記録、設定済みなら再質問しない）。ユーザー承認済みの版のみ \`sa-spec finalize --name <slug> [--pages github\\|gitlab\\|bitbucket\\|none] [--auto-merge \\| --pr \\| --no-merge] [--keep-branch]\` でアーカイブ（既存要件の改訂は元の \`REQ-xxx\` を維持）。既定で主ブランチへ自動マージ・push し feature ブランチを削除します（主ブランチ保護等で push 失敗時はブランチを保持して退避；PR 運用時は \`--pr\` を指定）。 |
 | \`spec:deprecate\` | \`scd\` | 廃止・退避 | 採番済み \`REQ-xxx\` のみ対象（未採番ドラフトは直接削除）。1-hop 依存確認とユーザー承認後に \`sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy] [--force]\` で \`project/_deprecated/\` へ退避（番号は永久予約、\`handoff.md\` に移行手順を追記、破壊的 DB 操作は人間介入必須）。 |
 | \`spec:restore\` | \`scr\` | 復元・再有効化 | \`sa-spec restore --id REQ-xxx\` で \`project/_deprecated/\` から \`project/\` へ復元（番号維持・廃止ブロック除去・承認待ちへ戻し）、復元後は \`sca\` で互換性確認を推奨。 |
 | \`spec:pdf\` | \`spd\` | PDF 出力 | \`sa-spec pdf <target> [--split] [--online-uml \\| --no-uml-render] [--output <path>]\` を実行。 |
@@ -1189,7 +1210,7 @@ const AGENTS_LOCALIZED = {
 | \`spec:init\` | \`sci\` | 초기화 | \`sa-spec instructions init\` 및 \`sa-spec init --lang ko\` 실행. |
 | \`spec:propose\` | \`scp\` | 요구사항 제안／수정 | 신규 요구사항은 \`feat/<slug>\` 브랜치 생성 및 전환(비영문 이름은 \`--slug <ascii-slug>\` 필수) 후 \`project/<slug>/\`에 \`{{REQ_ID}}\` 초안 생성. 기존 요구사항 수정(예: \`scp REQ-001 ...\`) 시 \`sa-spec revise --id REQ-xxx\`로 \`feat/REQ-xxx-<slug>\` 생성(remote 자동 push 및 리스크 사전 점검). |
 | \`spec:analyze\` | \`sca\` | 분석 및 초안 작성 | \`sa-spec impact\`와 \`riskMap\`으로 관련 요구사항을 먼저 선별해 충돌 여부를 검사. 충돌 시 초안 생성 없이 최대 3개의 확인 질문만 제시. 충돌이 없을 때만 전체 초안 작성. |
-| \`spec:commit\` | \`scc\` | 확정 아카이브 | 사용자 승인 버전에 한해 \`sa-spec finalize --name <slug> [--auto-merge \\| --pr \\| --no-merge] [--keep-branch]\`로 아카이브(기존 요구사항 수정은 기존 \`REQ-xxx\` 유지). 기본값으로 메인 브랜치에 자동 병합·push 후 feature 브랜치를 삭제하며, 메인 브랜치 보호로 push 실패 시 브랜치를 유지합니다(PR 모드는 \`--pr\` 지정). |
+| \`spec:commit\` | \`scc\` | 확정 아카이브 | 먼저 \`sa-spec instructions commit\`으로 \`pagesDeploy\`를 확인(\`unset\`일 때만 최초 1회 Pages 자동 배포 여부를 묻고 기록, 설정 완료 시 재질문 금지). 사용자 승인 버전에 한해 \`sa-spec finalize --name <slug> [--pages github\\|gitlab\\|bitbucket\\|none] [--auto-merge \\| --pr \\| --no-merge] [--keep-branch]\`로 아카이브(기존 요구사항 수정은 기존 \`REQ-xxx\` 유지). 기본값으로 메인 브랜치에 자동 병합·push 후 feature 브랜치를 삭제하며, 메인 브랜치 보호로 push 실패 시 브랜치를 유지합니다(PR 모드는 \`--pr\` 지정). |
 | \`spec:deprecate\` | \`scd\` | 폐기·백업 | 확정된 \`REQ-xxx\` 전용(미확정 초안은 직접 삭제). 1-hop 의존성 확인 및 사용자 승인 후 \`sa-spec deprecate --id REQ-xxx [--reason "..."] [--superseded-by REQ-yyy] [--force]\`로 \`project/_deprecated/\`에 백업(번호 영구 보존, \`handoff.md\`에 제거 가이드 기록, 파괴적 DB 작업은 사람 개입 필수). |
 | \`spec:restore\` | \`scr\` | 복구·재활성화 | \`sa-spec restore --id REQ-xxx\`로 \`project/_deprecated/\`의 요구사항을 \`project/\`로 복구(기존 ID 유지·폐기 블록 제거·확인 대기로 재설정)하며, 복구 후 \`sca\`로 호환성 점검을 권장합니다. |
 | \`spec:pdf\` | \`spd\` | PDF 내보내기 | \`sa-spec pdf <target> [--split] [--online-uml \\| --no-uml-render] [--output <path>]\` 실행. |
@@ -1749,6 +1770,9 @@ function buildMasterSchemaMarkdown(langCode, masterTables = []) {
 
 module.exports = {
   SUPPORTED_LANGS,
+  PENDING_STATUS_RE,
+  APPROVED_STATUS_RE,
+  DEPRECATED_STATUS_RE,
   formatLocalDate,
   normalizeLangKey,
   getLangStrings,

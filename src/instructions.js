@@ -184,8 +184,9 @@ const STAGE_CONFIG = {
     tasks: [
       "說明本次歸檔任務目標、確認版本狀態與預期 Git 操作",
       "確認使用者已同意後，更新文件為已審核並寫入已確認的 project/system-spec.md、handoff.md 與 history.md",
+      "檢查 context.systemSpec.pagesDeploy：若為 unset，歸檔前詢問使用者是否啟用 Pages 自動部署（github / gitlab / bitbucket / none）並透過 --pages 寫入記憶；若已設定則沿用不再重複詢問",
       "先執行 sa-spec check --strict 通過歸檔前檢查（確保無缺漏與未補充佔位）",
-      "執行 sa-spec finalize --name <slug-or-REQ-xxx> 完成 remote 同步、REQ-xxx 定號、提交與自動合併／清理分支",
+      "執行 sa-spec finalize --name <slug-or-REQ-xxx> [--pages <provider>] 完成 remote 同步、REQ-xxx 定號、提交與自動合併／清理分支",
       "最後再次執行 sa-spec check --strict 驗證歸檔與索引同步，並核對雙重檢查清單後回報結果"
     ],
     processChecklist: [
@@ -855,12 +856,12 @@ function getTemplatesPackageVersion(templatesDir) {
   try {
     const pkgPath = path.join(templatesDir, "..", "package.json");
     if (fs.existsSync(pkgPath)) {
-      return JSON.parse(fs.readFileSync(pkgPath, "utf8")).version || "0.2.16";
+      return JSON.parse(fs.readFileSync(pkgPath, "utf8")).version || "0.3.1";
     }
   } catch {
     // ignore read failure
   }
-  return "0.2.16";
+  return "0.3.1";
 }
 
 function buildLocalizedTemplateByName(name, langConfig, templatesDir) {

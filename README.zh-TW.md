@@ -841,6 +841,18 @@ sa-qa init --spec-dir ../my-spec
 
 ## 更新紀錄
 
+### v0.3.1
+- **v0.3.0 全方位 QA 審查修復、資安強化與生命週期加固**：
+  - 補齊 `package.json` 打包 `ui.sh`/`ui.bat` 並強化跨平台腳本與 Windows UTF-8／CMD 版本檢查；強化 SVG XSS 與 Symlink 逃逸防護、Pages CI 離線安裝 `plantuml` + CJK 字型、unborn Git repo 首次歸檔閉環、`deprecate`/`restore`/`revise` 版號同步、OpenAPI `:cancel` 與 `array<T>` 解析、非規格目錄啟動引導，以及 5 語系 `AGENTS.md` / `SKILL.md` / `instructions` 的 `pagesDeploy` 同步。
+
+### v0.3.0
+- **本機 Web 規格工作台 (`sa-spec ui`) 與靜態 Pages 自動部署**：
+  - 新增 `sa-spec ui`（含總覽首頁、`REQ-xxx` / `refs.md` 超連結、`master-schema` 快速跳表、站內與 Risk Map `← 返回`、頁尾與浮動 `↑ TOP`、原生資料夾選擇器與一鍵 `ui.sh` / `ui.bat`），支援 `sa-spec ui --export` 匯出靜態網站與初次 `scc` 詢問／記憶 `Pages 自動部署`。
+
+### v0.2.18
+- **Salt Wireframe、OpenAPI Flow Mapping、PDF 排版與 `srs/history` 一致性增強**：
+  - 修正 `@startsalt` 大括號誤判與 OpenAPI `title` flow mapping，新增 `SRS_HISTORY_MISMATCH` 檢查，並強化 PDF 中文字型與長圖自適應排版。
+
 ### v0.2.16
 - **選配 MCP 專案管理串接、反過度設計規則 (`simplicity`) 與全語系 i18n 範例**：
   - `scp` / `scc` / `scd` / `scr` 支援選配 Jira / Trello / Linear / GitHub Issue MCP 協作，且 `reindex` / `finalize` 自動將 `srs.md` 檔頭外部單號與完整 URL 保留於 `project/index.md`；新增內建規則 `simplicity`（YAGNI）並補齊 `examples/i18n/{en,zh-CN,ja,ko}/` 與升級版 `examples/basic-login/`。

@@ -69,7 +69,29 @@ function isUnsafeUrlValue(rawUrl) {
 
 function sanitizeSvg(svg) {
   let out = String(svg || "");
-  const dangerTags = ["script", "foreignObject", "iframe", "object", "embed"];
+  const dangerTags = [
+    "script",
+    "foreignObject",
+    "iframe",
+    "object",
+    "embed",
+    "animate",
+    "animateMotion",
+    "animateTransform",
+    "set",
+    "style",
+    "meta",
+    "base",
+    "link",
+    "form",
+    "button",
+    "input",
+    "textarea",
+    "select",
+    "math",
+    "audio",
+    "video"
+  ];
   let prev = "";
   while (out !== prev) {
     prev = out;
@@ -78,9 +100,6 @@ function sanitizeSvg(svg) {
         .replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}\\s*>`, "gi"), "")
         .replace(new RegExp(`<${tag}\\b[^>]*\\/?>`, "gi"), "");
     }
-    out = out
-      .replace(/<(?:animate|set)\b[^>]*\battributeName\s*=\s*["']?\s*(?:xlink:)?href\b[^>]*>[\s\S]*?<\/(?:animate|set)\s*>/gi, "")
-      .replace(/<(?:animate|set)\b[^>]*\battributeName\s*=\s*["']?\s*(?:xlink:)?href\b[^>]*\/?>/gi, "");
   }
 
   let prevEvents = "";
@@ -96,7 +115,7 @@ function sanitizeSvg(svg) {
   }
 
   out = out.replace(
-    /((?:xlink:)?href\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+    /((?:(?:xlink:)?href|src|action|formaction|data|to|from|values)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
     (full, prefix, dq, sq, bare) => {
       const val = dq !== undefined ? dq : sq !== undefined ? sq : bare || "";
       if (isUnsafeUrlValue(val)) {
@@ -105,9 +124,9 @@ function sanitizeSvg(svg) {
       return full;
     }
   );
-  // Remove fixed pixel width/height in <svg style="..."> so PDF CSS max-width: 100% can scale wide diagrams down cleanly
+  // Remove fixed pixel width/height in <svg style="..."> and normalize preserveAspectRatio="none"
   out = out.replace(/<svg\b([^>]*)>/i, (full, attrs) => {
-    const updatedAttrs = attrs.replace(
+    let updatedAttrs = attrs.replace(
       /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i,
       (styleAttr, dq, sq) => {
         const rawStyle = dq !== undefined ? dq : sq || "";
@@ -118,6 +137,10 @@ function sanitizeSvg(svg) {
           .join(";");
         return cleanedStyle ? `style="${cleanedStyle}"` : "";
       }
+    );
+    updatedAttrs = updatedAttrs.replace(
+      /\bpreserveAspectRatio\s*=\s*(?:"none"|'none'|none\b)/i,
+      'preserveAspectRatio="xMidYMid meet"'
     );
     return `<svg${updatedAttrs}>`;
   });
@@ -194,13 +217,29 @@ function renderPlantUmlToSvg(source, options = {}) {
   }
   const baseUrl = (customServer || "https://www.plantuml.com/plantuml").replace(/\/+$/, "");
   const encoded = encodePlantUml(source);
-  const curlRes = spawnSync("curl", ["-fsSL", "--max-time", "4", "--", `${baseUrl}/svg/${encoded}`], {
+  const svgUrl = `${baseUrl}/svg/${encoded}`;
+  const curlRes = spawnSync("curl", ["-fsSL", "--max-time", "4", "--", svgUrl], {
     encoding: "utf8",
     timeout: 5000
   });
   if (curlRes.status === 0 && curlRes.stdout && curlRes.stdout.includes("<svg")) {
     const svgMatch = curlRes.stdout.match(/<svg\b[\s\S]*?<\/svg>/i);
     if (svgMatch) return sanitizeSvg(svgMatch[0]);
+  }
+  if (curlRes.error && curlRes.error.code === "ENOENT") {
+    const nodeFetch = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        'const u=process.argv[1];const ac=new AbortController();setTimeout(()=>ac.abort(),4000);fetch(u,{signal:ac.signal}).then(r=>r.ok?r.text():"").then(t=>process.stdout.write(t)).catch(()=>process.exit(1));',
+        svgUrl
+      ],
+      { encoding: "utf8", timeout: 5000 }
+    );
+    if (nodeFetch.status === 0 && nodeFetch.stdout && nodeFetch.stdout.includes("<svg")) {
+      const svgMatch = nodeFetch.stdout.match(/<svg\b[\s\S]*?<\/svg>/i);
+      if (svgMatch) return sanitizeSvg(svgMatch[0]);
+    }
   }
 
   return null;
@@ -1018,9 +1057,20 @@ function buildMergedRequirementMarkdown(reqDir, options = {}) {
     { file: "history.md" }
   ];
 
+  const isInsideRealDir = (rootDirAbs, targetAbs) => {
+    try {
+      const realRoot = fs.realpathSync(rootDirAbs);
+      const realTarget = fs.realpathSync(targetAbs);
+      const rel = path.relative(realRoot, realTarget);
+      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    } catch (_) {
+      return false;
+    }
+  };
+
   for (const item of mdOrder) {
     const filePath = path.join(reqDir, item.file);
-    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) continue;
+    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile() || !isInsideRealDir(reqDir, filePath)) continue;
     const raw = fs.readFileSync(filePath, "utf8").trim();
     if (!raw) continue;
 
@@ -1032,12 +1082,13 @@ function buildMergedRequirementMarkdown(reqDir, options = {}) {
   }
 
   const umlDir = path.join(reqDir, "uml");
-  if (fs.existsSync(umlDir) && fs.statSync(umlDir).isDirectory()) {
+  if (fs.existsSync(umlDir) && fs.statSync(umlDir).isDirectory() && isInsideRealDir(reqDir, umlDir)) {
     const pumlFiles = fs
       .readdirSync(umlDir)
       .filter((f) => {
         if (!f.toLowerCase().endsWith(".puml")) return false;
-        return fs.statSync(path.join(umlDir, f)).isFile();
+        const p = path.join(umlDir, f);
+        return fs.statSync(p).isFile() && isInsideRealDir(reqDir, p);
       })
       .sort();
     if (pumlFiles.length > 0) {

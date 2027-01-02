@@ -239,8 +239,9 @@ function initProject(args = []) {
     registerWorkspace(cwd);
   }
 
+  const actualLang = detectProjectLanguage(cwd);
   printResultList("init", results);
-  console.log(`專案規格主要語言已設定為: ${langConfig.label}`);
+  console.log(`專案規格主要語言已設定為: ${actualLang.label}`);
   if (includeRules) {
     console.log(
       "提示: 完整分析規範與補充規則已內建於 sa-spec CLI（透過 sa-spec instructions / sa-spec rules 讀取），專案目錄不額外建立 skills/ 與 rules/。"
@@ -428,6 +429,27 @@ function createReqTemplate(args, label = "new") {
     }
     if (args.includes("--branch") && isGitWorkingTree(cwd)) {
       const targetBranch = `feat/${slug}`;
+      if (!hasHeadCommit(cwd)) {
+        const initFiles = [
+          "AGENTS.md",
+          "readme.md",
+          "project/index.md",
+          "project/system-spec.md",
+          "project/refs.md",
+          "project/master-schema.md"
+        ].filter((f) => isExistingFile(path.join(cwd, f)));
+        if (initFiles.length > 0) {
+          spawnSync("git", ["add", "-A", "--", ...initFiles], { cwd, encoding: "utf8" });
+        }
+        const baseCommit = spawnSync(
+          "git",
+          ["commit", "--allow-empty", "--no-verify", "-m", "chore: initialize sa-spec workspace"],
+          { cwd, encoding: "utf8" }
+        );
+        if (baseCommit.status === 0) {
+          console.log(`[Git] 已於主分支建立初始化基準 commit（${getCurrentBranch(cwd) || "main"}）。`);
+        }
+      }
       const mainBranch = detectMainBranch(cwd);
       const remote = getDefaultRemote(cwd);
       if (remote) {
@@ -840,7 +862,7 @@ function reviseReq(args = []) {
   const reqAbsDir = path.join(projectDir, reqDirName);
   const results = [];
   const approvedStatusRe =
-    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:已審核|已核准|Approved|已审核|承認済み|승인됨)(`?\*{0,2})\s*$/im;
+    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:已審核|已核准|已確認|Approved|Confirmed|已审核|已确认|承認済み|승인됨)(`?\*{0,2})\s*$/im;
 
   for (const fileName of ["srs.md", "handoff.md", "db-schema.md"]) {
     const fileAbs = path.join(reqAbsDir, fileName);
@@ -853,6 +875,16 @@ function reviseReq(args = []) {
       results.push({ action: "update", target: fileRel, message: `狀態重設為「${t.pending}」供修訂審核` });
     } else {
       results.push({ action: "skip", target: fileRel });
+    }
+  }
+  if (results.some((r) => r.action === "update")) {
+    const reviseVersion = appendLifecycleHistoryRow(path.join(reqAbsDir, "history.md"), {
+      changeType: "Revise",
+      summary: `Reopen ${reqId} for revision`,
+      status: t.pending
+    });
+    if (reviseVersion) {
+      syncSrsHeaderVersion(path.join(reqAbsDir, "srs.md"), reviseVersion);
     }
   }
 
@@ -1113,6 +1145,17 @@ function finalizeReq(args) {
     if (isExistingFile(mindmapPumlAbs)) {
       pathsToAdd.push("project/mindmap.puml");
     }
+    const sysSpecForPages = path.join(cwd, "project", "system-spec.md");
+    const activePagesProvider = isExistingFile(sysSpecForPages)
+      ? extractPagesDeploy(fs.readFileSync(sysSpecForPages, "utf8"))
+      : "unset";
+    if (activePagesProvider === "github" && isExistingFile(path.join(cwd, ".github", "workflows", "sa-spec-pages.yml"))) {
+      pathsToAdd.push(".github/workflows/sa-spec-pages.yml");
+    } else if (activePagesProvider === "gitlab" && isExistingFile(path.join(cwd, ".gitlab-ci.yml"))) {
+      pathsToAdd.push(".gitlab-ci.yml");
+    } else if (activePagesProvider === "bitbucket" && isExistingFile(path.join(cwd, "bitbucket-pipelines.yml"))) {
+      pathsToAdd.push("bitbucket-pipelines.yml");
+    }
     spawnSync("git", ["add", "-A", "--", ...pathsToAdd], { cwd, encoding: "utf8" });
     if (oldRel) {
       const trackedOld = spawnSync("git", ["ls-files", "--", oldRel], { cwd, encoding: "utf8" });
@@ -1126,7 +1169,8 @@ function finalizeReq(args) {
   if (currentBranch && mainBranch && currentBranch !== mainBranch) {
     console.log(`[Git] 正在為分支 ${currentBranch} 建立歸檔 commit...`);
     stageFinalizePaths();
-    const commitRes = spawnSync("git", ["commit", "-m", `docs(${nextId}): ${commitSubjectName} - 規格確認歸檔`], {
+    const featCommitArgs = ["commit", ...(args.includes("--skip-check") ? ["--no-verify"] : []), "-m", `docs(${nextId}): ${commitSubjectName} - 規格確認歸檔`];
+    const commitRes = spawnSync("git", featCommitArgs, {
       cwd,
       encoding: "utf8"
     });
@@ -1328,32 +1372,41 @@ function finalizeReq(args) {
       );
       console.log(`  git checkout ${mainBranch} && git merge ${currentBranch}`);
     }
-  } else if (currentBranch && currentBranch === mainBranch) {
+  } else if (currentBranch && (currentBranch === mainBranch || (!mainBranch && !hasHeadCommit(cwd)))) {
+    const effectiveMainBranch = mainBranch || currentBranch;
     if (!shouldAutoMerge) {
       console.log(
-        `[Git 保護] 目前位於主分支 ${mainBranch}，因合併策略為 pr（或指定 --pr / --no-merge），已略過直接提交與推送至 ${mainBranch}。`
+        `[Git 保護] 目前位於主分支 ${effectiveMainBranch}，因合併策略為 pr（或指定 --pr / --no-merge），已略過直接提交與推送至 ${effectiveMainBranch}。`
       );
       console.log("建議切換至 feature 分支後再提交（或加上 --auto-merge 明確允許直接提交主分支）：");
       console.log(`  git checkout -b feat/${cleanSlug || nextId.toLowerCase()}`);
       console.log(`  git add -A -- ${finalRel} project/index.md project/system-spec.md project/refs.md project/master-schema.md`);
       console.log(`  git commit -m "docs(${nextId}): ${commitSubjectName} - 規格確認歸檔"`);
     } else {
-      if (!isExistingOnMain && remote && remoteBranchHasReqId(cwd, remote, mainBranch, nextId)) {
+      if (!isExistingOnMain && remote && remoteBranchHasReqId(cwd, remote, effectiveMainBranch, nextId)) {
         console.error(
-          `[Git 衝突防護] 遠端 ${remote}/${mainBranch} 在定號期間已新增 ${nextId}！已停止提交主分支，請先同步遠端後重新執行 sa-spec finalize --name ${cleanSlug || nextId} 重新領號。`
+          `[Git 衝突防護] 遠端 ${remote}/${effectiveMainBranch} 在定號期間已新增 ${nextId}！已停止提交主分支，請先同步遠端後重新執行 sa-spec finalize --name ${cleanSlug || nextId} 重新領號。`
         );
         process.exitCode = 1;
         return;
       }
       stageFinalizePaths();
-      const commitRes = spawnSync("git", ["commit", "-m", `docs(${nextId}): ${commitSubjectName} - 規格確認歸檔`], {
+      if (!hasHeadCommit(cwd)) {
+        for (const extraInit of ["AGENTS.md", "readme.md"]) {
+          if (isExistingFile(path.join(cwd, extraInit))) {
+            spawnSync("git", ["add", "-A", "--", extraInit], { cwd, encoding: "utf8" });
+          }
+        }
+      }
+      const commitArgs = ["commit", ...(args.includes("--skip-check") ? ["--no-verify"] : []), "-m", `docs(${nextId}): ${commitSubjectName} - 規格確認歸檔`];
+      const commitRes = spawnSync("git", commitArgs, {
         cwd,
         encoding: "utf8"
       });
       if (commitRes.status === 0) {
-        console.log(`[Git] 已直接於主分支 ${mainBranch} 建立提交完成。`);
+        console.log(`[Git] 已直接於主分支 ${effectiveMainBranch} 建立提交完成。`);
         if (remote) {
-          const mainPushOk = pushBranchToRemote(cwd, remote, mainBranch);
+          const mainPushOk = pushBranchToRemote(cwd, remote, effectiveMainBranch);
           if (!mainPushOk) {
             process.exitCode = 1;
           }
@@ -1361,14 +1414,15 @@ function finalizeReq(args) {
       } else {
         const errMsg = (commitRes.stderr || commitRes.stdout || "").trim();
         console.warn(
-          `[Git 警告] 主分支 ${mainBranch} 提交未建立（可能無變更或尚未設定 Git user.name / user.email）${errMsg ? `: ${errMsg}` : "。"}`
+          `[Git 警告] 主分支 ${effectiveMainBranch} 提交未建立（可能無變更或尚未設定 Git user.name / user.email）${errMsg ? `: ${errMsg}` : "。"}`
         );
         process.exitCode = 1;
       }
     }
   } else {
+    const manualPaths = [finalRel, "project/index.md", "project/system-spec.md", "project/refs.md", "project/master-schema.md", ...extraFinalizePaths];
     console.log("建議接下來執行：");
-    console.log(`  git add -A -- ${finalRel} project/index.md project/system-spec.md project/refs.md project/master-schema.md`);
+    console.log(`  git add -A -- ${Array.from(new Set(manualPaths)).join(" ")}`);
     console.log(`  git commit -m "docs(${nextId}): ${commitSubjectName} - 規格確認歸檔"`);
   }
 }
@@ -2609,6 +2663,18 @@ function appendLifecycleHistoryRow(historyAbsPath, { changeType, summary, status
     lines.push(row);
   }
   fs.writeFileSync(historyAbsPath, `${lines.join("\n")}\n`, "utf8");
+  return version;
+}
+
+function syncSrsHeaderVersion(srsAbsPath, nextVersion) {
+  if (!nextVersion || !isExistingFile(srsAbsPath)) return;
+  const raw = fs.readFileSync(srsAbsPath, "utf8");
+  const verRe =
+    /^([-*]\s*\*{0,2}(?:最新版本|最新バージョン|최신 버전|Version)\*{0,2}[：:]\*{0,2}\s*`?)([^`\r\n*]+)(`?\*{0,2})\s*$/im;
+  const next = raw.replace(verRe, (_, prefix, _oldVer, suffix) => `${prefix}${nextVersion}${suffix}`);
+  if (next !== raw) {
+    fs.writeFileSync(srsAbsPath, next, "utf8");
+  }
 }
 
 function replaceStatusInFiles(reqAbsDir, files, statusRegex, nextStatus) {
@@ -2907,7 +2973,7 @@ function deprecateReq(args = []) {
   const langConfig = detectProjectLanguage(cwd);
   const t = getLangStrings(langConfig.code);
   const anyStatusRe =
-    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:待確認|草稿|Pending|Draft|待确认|未確認|確認待ち|ドラフト|확인 대기|초안|已審核|已核准|Approved|已审核|承認済み|승인됨|已棄用|Deprecated|已弃用|廃止|폐기됨)(`?\*{0,2})\s*$/im;
+    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)([^`\r\n*]+?)(`?\*{0,2})\s*$/im;
   replaceStatusInFiles(reqAbsDir, ["srs.md", "handoff.md", "db-schema.md"], anyStatusRe, t.deprecated);
 
   const reqRiskInfo = blast && blast.requirement ? blast.requirement : { apis: [], tables: [] };
@@ -2931,11 +2997,14 @@ function deprecateReq(args = []) {
   const histSummary = [reason || t.deprecateChangeType, supersededBy ? `Superseded by ${supersededBy}` : ""]
     .filter(Boolean)
     .join(" — ");
-  appendLifecycleHistoryRow(path.join(reqAbsDir, "history.md"), {
+  const depVer = appendLifecycleHistoryRow(path.join(reqAbsDir, "history.md"), {
     changeType: t.deprecateChangeType,
     summary: histSummary,
     status: t.deprecated
   });
+  if (depVer) {
+    syncSrsHeaderVersion(path.join(reqAbsDir, "srs.md"), depVer);
+  }
 
   fs.mkdirSync(deprecatedRoot, { recursive: true });
   fs.renameSync(reqAbsDir, targetAbsDir);
@@ -3048,7 +3117,7 @@ function restoreReq(args = []) {
   const langConfig = detectProjectLanguage(cwd);
   const t = getLangStrings(langConfig.code);
   const restoreStatusRe =
-    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)(?:已棄用|Deprecated|已弃用|廃止|폐기됨|已審核|已核准|Approved|已审核|承認済み|승인됨)(`?\*{0,2})\s*$/im;
+    /^([-*]\s*\*{0,2}(?:狀態|状态|ステータス|상태|Status)\*{0,2}[：:]\*{0,2}\s*`?)([^`\r\n*]+?)(`?\*{0,2})\s*$/im;
   replaceStatusInFiles(depAbsDir, ["srs.md", "handoff.md", "db-schema.md"], restoreStatusRe, t.pending);
 
   const handoffAbs = path.join(depAbsDir, "handoff.md");
@@ -3057,11 +3126,14 @@ function restoreReq(args = []) {
     fs.writeFileSync(handoffAbs, `${restoredHandoff}\n`, "utf8");
   }
 
-  appendLifecycleHistoryRow(path.join(depAbsDir, "history.md"), {
+  const restoreVer = appendLifecycleHistoryRow(path.join(depAbsDir, "history.md"), {
     changeType: t.restoreChangeType,
     summary: reason || t.restoreChangeType,
     status: t.pending
   });
+  if (restoreVer) {
+    syncSrsHeaderVersion(path.join(depAbsDir, "srs.md"), restoreVer);
+  }
 
   fs.renameSync(depAbsDir, activeTargetDir);
   reindexProject({ quiet: true });
@@ -3109,13 +3181,14 @@ function restoreReq(args = []) {
 
 function buildPagesWorkflowContent(provider, mainBranchName = "main") {
   const branch = mainBranchName || "main";
+  const safeBranch = JSON.stringify(branch);
   if (provider === "github") {
     return [
       "name: Deploy sa-spec Pages",
       "",
       "on:",
       "  push:",
-      `    branches: ["${branch}"]`,
+      `    branches: [${safeBranch}]`,
       "  workflow_dispatch:",
       "",
       "permissions:",
@@ -3135,6 +3208,8 @@ function buildPagesWorkflowContent(provider, mainBranchName = "main") {
       "      - uses: actions/setup-node@v4",
       "        with:",
       "          node-version: 20",
+      "      - name: Install PlantUML for offline SVG rendering",
+      "        run: sudo apt-get update && sudo apt-get install -y plantuml graphviz fonts-noto-cjk",
       "      - name: Export static sa-spec Studio",
       "        run: npx --yes @loviusc/sa-spec ui --export _site",
       "      - uses: actions/configure-pages@v5",
@@ -3158,25 +3233,29 @@ function buildPagesWorkflowContent(provider, mainBranchName = "main") {
     return [
       "pages:",
       "  image: node:20-alpine",
+      "  before_script:",
+      "    - apk add --no-cache plantuml graphviz font-noto-cjk",
       "  script:",
       "    - npx --yes @loviusc/sa-spec ui --export public",
       "  artifacts:",
       "    paths:",
       "      - public",
       "  rules:",
-      `    - if: $CI_COMMIT_BRANCH == "${branch}"`,
+      `    - if: $CI_COMMIT_BRANCH == ${safeBranch}`,
       ""
     ].join("\n");
   }
   if (provider === "bitbucket") {
     return [
+      "# Note: Bitbucket Cloud static hosting requires pushing dist/ to your <workspace>.bitbucket.io repository.",
       "pipelines:",
       "  branches:",
-      `    ${branch}:`,
+      `    ${safeBranch}:`,
       "      - step:",
       "          name: Build sa-spec Pages",
       "          image: node:20-alpine",
       "          script:",
+      "            - apk add --no-cache plantuml graphviz font-noto-cjk",
       "            - npx --yes @loviusc/sa-spec ui --export dist",
       "          artifacts:",
       "            - dist/**",
@@ -3198,14 +3277,16 @@ function applyPagesDeployConfig(provider, mainBranchName = "main") {
       touched.push("project/system-spec.md");
     }
   }
+  const ghRel = path.posix.join(".github", "workflows", "sa-spec-pages.yml");
+  const ghAbs = path.join(cwd, ".github", "workflows", "sa-spec-pages.yml");
   if (provider === "github") {
-    const rel = path.posix.join(".github", "workflows", "sa-spec-pages.yml");
-    const abs = path.join(cwd, ".github", "workflows", "sa-spec-pages.yml");
-    if (!fs.existsSync(abs)) {
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, buildPagesWorkflowContent("github", mainBranchName), "utf8");
-      touched.push(rel);
-      console.log(`已建立 GitHub Pages 自動部署工作流: ${rel}`);
+    if (!fs.existsSync(ghAbs)) {
+      fs.mkdirSync(path.dirname(ghAbs), { recursive: true });
+      fs.writeFileSync(ghAbs, buildPagesWorkflowContent("github", mainBranchName), "utf8");
+      touched.push(ghRel);
+      console.log(`已建立 GitHub Pages 自動部署工作流: ${ghRel}`);
+    } else {
+      console.log(`提示: ${ghRel} 已存在，未覆寫。`);
     }
   } else if (provider === "gitlab") {
     const abs = path.join(cwd, ".gitlab-ci.yml");
@@ -3221,9 +3302,26 @@ function applyPagesDeployConfig(provider, mainBranchName = "main") {
     if (!fs.existsSync(abs)) {
       fs.writeFileSync(abs, buildPagesWorkflowContent("bitbucket", mainBranchName), "utf8");
       touched.push("bitbucket-pipelines.yml");
-      console.log("已建立 Bitbucket Pipelines 設定: bitbucket-pipelines.yml");
+      console.log("已建立 Bitbucket Pipelines 設定: bitbucket-pipelines.yml（請依檔頭註解搭配 <workspace>.bitbucket.io 發布靜態頁）。");
     } else {
       console.log("提示: bitbucket-pipelines.yml 已存在，未覆寫；請自行加入 npx --yes @loviusc/sa-spec ui --export dist 步驟。");
+    }
+  } else if (provider === "none") {
+    if (isExistingFile(ghAbs)) {
+      const ghContent = fs.readFileSync(ghAbs, "utf8");
+      if (ghContent.includes("Deploy sa-spec Pages")) {
+        fs.unlinkSync(ghAbs);
+        touched.push(ghRel);
+        console.log(`已移除原自動建立的 GitHub Pages 工作流: ${ghRel}`);
+      } else {
+        console.log(`提醒: 偵測到自訂 ${ghRel}，請手動確認是否需要停用。`);
+      }
+    }
+    for (const ciFile of [".gitlab-ci.yml", "bitbucket-pipelines.yml"]) {
+      const ciAbs = path.join(cwd, ciFile);
+      if (isExistingFile(ciAbs) && fs.readFileSync(ciAbs, "utf8").includes("sa-spec ui --export")) {
+        console.log(`提醒: ${ciFile} 內仍包含 sa-spec ui --export 步驟，若要完全停止部署請手動移除。`);
+      }
     }
   }
   return touched;
@@ -3231,8 +3329,8 @@ function applyPagesDeployConfig(provider, mainBranchName = "main") {
 
 function runPagesCommand(args = []) {
   const provider = String(getOption(args, "--provider") || "").trim().toLowerCase();
+  const systemSpecAbs = path.join(cwd, "project", "system-spec.md");
   if (!provider) {
-    const systemSpecAbs = path.join(cwd, "project", "system-spec.md");
     const current = isExistingFile(systemSpecAbs)
       ? extractPagesDeploy(fs.readFileSync(systemSpecAbs, "utf8"))
       : "unset";
@@ -3242,6 +3340,10 @@ function runPagesCommand(args = []) {
   }
   if (!["github", "gitlab", "bitbucket", "none"].includes(provider)) {
     fail(`不支援的 provider: "${provider}"（僅支援 github、gitlab、bitbucket、none）`);
+    return;
+  }
+  if (!isExistingFile(systemSpecAbs)) {
+    fail("找不到 project/system-spec.md，請先執行 sa-spec init 初始化專案後再設定 Pages 自動部署。");
     return;
   }
   const mainBranch = isGitWorkingTree(cwd) ? (detectMainBranch(cwd) || "main") : "main";

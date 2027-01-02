@@ -1,6 +1,12 @@
 const fs = require("fs");
 const path = require("path");
-const { detectProjectLanguage, normalizeLangKey, extractStatusFromContent, extractSrsMetadata } = require("./i18n");
+const {
+  APPROVED_STATUS_RE,
+  detectProjectLanguage,
+  normalizeLangKey,
+  extractStatusFromContent,
+  extractSrsMetadata
+} = require("./i18n");
 const {
   isExistingDir,
   isExistingFile,
@@ -21,14 +27,12 @@ const { escapeHtmlForMap } = (() => ({
       .replace(/'/g, "&#39;")
 }))();
 
-const APPROVED_STATUS_RE = /^(?:已審核|已核准|Approved|已审核|承認済み|승인됨)/i;
-
 const SENSITIVE_DOMAIN_RULES = [
   {
     key: "auth",
     score: 15,
     label: "認證與權限控制",
-    pattern: /\b(?:jwt|oauth2?|rbac|acl|password_hash|session|token|auth(?:entication|orization)?)\b|登入|登录|認證|认证|認証|인증|權限|权限|権限|권한|密碼|密码/i
+    pattern: /\b(?:jwt|oauth2?|rbac|acl|password_hash|(?:auth|login|user|jwt|access|refresh)[-_ ]?(?:session|token)|session[-_ ]?(?:id|store|cookie|timeout)|auth(?:entication|orization)?)\b|登入|登录|認證|认证|認証|인증|權限|权限|権限|권한|密碼|密码/i
   },
   {
     key: "payment",
@@ -293,14 +297,26 @@ function buildRiskMap(cwd) {
   const reqIdToDir = new Map();
   const rawReqs = [];
 
+  const isInsideRealRoot = (rootAbs, targetAbs) => {
+    try {
+      const realRoot = fs.realpathSync(rootAbs);
+      const realTarget = fs.realpathSync(targetAbs);
+      const rel = path.relative(realRoot, realTarget);
+      return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    } catch (_) {
+      return false;
+    }
+  };
+
   for (const entry of entries) {
     const dirAbs = path.join(projectDir, entry.name);
+    if (!isInsideRealRoot(cwd, dirAbs)) continue;
     const isDraft = !isReqDirName(entry.name);
     const reqId = isDraft ? `DRAFT:${entry.name}` : normalizeReqIdKey(entry.name) || entry.name;
 
     const readIf = (rel) => {
       const p = path.join(dirAbs, rel);
-      return isExistingFile(p) ? fs.readFileSync(p, "utf8") : "";
+      return isExistingFile(p) && isInsideRealRoot(cwd, p) ? fs.readFileSync(p, "utf8") : "";
     };
 
     const srsText = readIf("srs.md");
@@ -310,10 +326,10 @@ function buildRiskMap(cwd) {
 
     const umlDir = path.join(dirAbs, "uml");
     const pumlTexts = [];
-    if (isExistingDir(umlDir)) {
+    if (isExistingDir(umlDir) && isInsideRealRoot(cwd, umlDir)) {
       for (const f of fs.readdirSync(umlDir).filter((n) => n.toLowerCase().endsWith(".puml")).sort()) {
         const fAbs = path.join(umlDir, f);
-        if (isExistingFile(fAbs)) {
+        if (isExistingFile(fAbs) && isInsideRealRoot(cwd, fAbs)) {
           pumlTexts.push(fs.readFileSync(fAbs, "utf8"));
         }
       }
@@ -810,6 +826,7 @@ const MAP_UI_COPY = {
     filterMed: "🟡 中風險",
     filterLow: "🟢 低風險",
     resetBtn: "重設視角",
+    backBtn: "← 返回",
     legendHigh: "高風險需求",
     legendMed: "中風險需求",
     legendLow: "低風險需求",
@@ -850,6 +867,7 @@ const MAP_UI_COPY = {
     filterMed: "🟡 MEDIUM",
     filterLow: "🟢 LOW",
     resetBtn: "Reset View",
+    backBtn: "← Back",
     legendHigh: "High Risk REQ",
     legendMed: "Medium Risk REQ",
     legendLow: "Low Risk REQ",
@@ -890,6 +908,7 @@ const MAP_UI_COPY = {
     filterMed: "🟡 中风险",
     filterLow: "🟢 低风险",
     resetBtn: "重置视角",
+    backBtn: "← 返回",
     legendHigh: "高风险需求",
     legendMed: "中风险需求",
     legendLow: "低风险需求",
@@ -930,6 +949,7 @@ const MAP_UI_COPY = {
     filterMed: "🟡 中リスク",
     filterLow: "🟢 低リスク",
     resetBtn: "視点リセット",
+    backBtn: "← 戻る",
     legendHigh: "高リスク要件",
     legendMed: "中リスク要件",
     legendLow: "低リスク要件",
@@ -970,6 +990,7 @@ const MAP_UI_COPY = {
     filterMed: "🟡 중위험",
     filterLow: "🟢 저위험",
     resetBtn: "뷰 초기화",
+    backBtn: "← 뒤로",
     legendHigh: "고위험 요구사항",
     legendMed: "중위험 요구사항",
     legendLow: "저위험 요구사항",
@@ -1131,14 +1152,14 @@ function buildInteractiveRiskMapHtml(riskMap) {
     .empty { color: var(--muted); font-size: 13px; }
     .node-group { cursor: pointer; transition: opacity .15s; }
     .node-group.dimmed { opacity: .18; }
-    .edge-line { transition: opacity .15s; }
+    .edge-line { transition: opacity .15s; pointer-events: none; }
     .edge-line.dimmed { opacity: .08; }
   </style>
 </head>
 <body>
   <header>
     <div style="display:flex;align-items:center;gap:10px">
-      <button class="btn" id="standaloneBackBtn" type="button" style="display:none">← 返回</button>
+      <button class="btn" id="standaloneBackBtn" type="button" style="display:none">${escapeHtmlForMap(ui.backBtn || "← 返回")}</button>
       <h1><span>🧭</span> ${escapeHtmlForMap(title)}</h1>
     </div>
     <div class="kpis" id="kpis"></div>
@@ -1284,18 +1305,20 @@ function buildInteractiveRiskMapHtml(riskMap) {
         return n.data.riskLevel === activeFilter;
       };
 
+      const isNodeVisible = (n) => (!hl || hl.has(n.id)) && matchesSearch(n) && matchesFilter(n);
+
       let out = "";
       links.forEach((l) => {
         const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
         if (!a || !b) return;
-        const dim = hl && !(hl.has(l.from) && hl.has(l.to));
+        const dim = (hl && !(hl.has(l.from) && hl.has(l.to))) || !isNodeVisible(a) || !isNodeVisible(b);
         const stroke = l.kind === "hub" ? "#a78bfa" : l.kind === "foreign_key" ? "#f59e0b" : l.kind === "req_ref" ? "#38bdf8" : "#475569";
         const dash = l.kind === "req_ref" ? ' stroke-dasharray="5,4"' : l.kind === "foreign_key" ? ' stroke-dasharray="8,3"' : "";
         out += '<line class="edge-line' + (dim ? " dimmed" : "") + '" x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" stroke="' + stroke + '" stroke-width="' + (l.kind === "root" ? 1.4 : 2.2) + '" stroke-opacity="0.72"' + dash + ' />';
       });
 
       nodes.forEach((n) => {
-        const dim = (hl && !hl.has(n.id)) || !matchesSearch(n) || !matchesFilter(n);
+        const dim = !isNodeVisible(n);
         const isSel = selectedId === n.id;
         out += '<g class="node-group' + (dim ? " dimmed" : "") + '" data-id="' + esc(n.id) + '" transform="translate(' + n.x + ',' + n.y + ')">';
         out += '<circle r="' + n.r + '" fill="' + n.color + '" fill-opacity="0.22" stroke="' + n.color + '" stroke-width="' + (isSel ? 3.5 : 2) + '" />';
@@ -1377,7 +1400,8 @@ function buildInteractiveRiskMapHtml(riskMap) {
     svg.addEventListener("wheel", (e) => {
       e.preventDefault();
       const factor = e.deltaY > 0 ? 1.1 : 0.9;
-      const nw = viewBox.w * factor, nh = viewBox.h * factor;
+      const nw = Math.min(6400, Math.max(320, viewBox.w * factor));
+      const nh = (nw / viewBox.w) * viewBox.h;
       viewBox.x -= (nw - viewBox.w) / 2;
       viewBox.y -= (nh - viewBox.h) / 2;
       viewBox.w = nw; viewBox.h = nh;

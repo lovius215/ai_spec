@@ -1,5 +1,16 @@
 # Changelog (`@loviusc/sa-spec`)
 
+### v0.3.1
+- **v0.3.0 全方位 QA 審查修復、資安強化與生命週期加固**：
+  - **資安與轉繪強化**：強化 `sanitizeSvg` 阻斷 SMIL 實體編碼與 HTML5 `<desc>`/`<title>` 整合點 XSS 繞過並正規化 `preserveAspectRatio`；於專案總覽／Risk Map／PDF 合併全面加入 `realpathSync` Symlink 逃逸防護；強化本機 HTTP Server 的 `Host`/`Sec-Fetch-Site`/`Content-Type`/`400`/`413` 防護與 `EADDRINUSE` 錯誤提示，補上 Alpine 無 `curl` 時的 Node `fetch` fallback 與 `spawnAsync` 程序樹清理。
+  - **打包、跨平台腳本與 Pages CI**：`package.json` `"files"` 納入 `ui.sh` / `ui.bat`；強化 `ui.sh` symlink 解析與全域 fallback、`ui.bat` UTF-8 / Windows CMD 版本解析 / 雙擊 `pause`；Pages CI 工作流（GitHub / GitLab / Bitbucket）內建離線安裝 `plantuml` + `graphviz` + CJK 字型；`sa-spec pages` 加入未初始化防呆、`none` 自動清理原 GitHub workflow，且 `finalize` 自動納管 workflow 檔。
+  - **核心 CLI 生命週期與 Web Studio 體驗**：修正全新 `init` unborn Git repo 的 `new --branch` / `finalize` 閉環、`deprecate`/`restore`/`revise` 同步回寫 `srs.md` 最新版本（消除 `SRS_HISTORY_MISMATCH`）；統一跨模組五語系狀態詞與英文／韓文半形冒號；修正非規格目錄啟動 UI 空狀態引導、OpenAPI `:cancel` 路徑與 `array<T>` 解析、Markdown `externalRef` 超連結、`.code-block`/`.alert*` CSS、`Cmd/Ctrl+Click` 開新分頁、`navHistory` 與 `projectSeq` 防競態，以及 5 語系 `AGENTS.md` / `SKILL.md` / `instructions commit` 的 `pagesDeploy` 指引同步。
+
+### v0.3.0
+- **本機 Web 規格工作台 (`sa-spec ui`) 與靜態 Pages 自動部署**：
+  - **本機 Web Studio (`sa-spec ui`、`ui.sh` / `ui.bat`)**：零外部依賴本機規格檢視器，支援總覽首頁（KPI、風險評級與分頁直達表）、多工作區切換與原生 OS 資料夾選擇器、`REQ-xxx` 與 `refs.md` 超連結直達、`master-schema` 資料表快速跳轉高亮、站內與 Risk Map `← 返回` 導覽、頁尾與浮動 `↑ TOP` 按鈕、工作階段快取與載入進度條。
+  - **靜態 Pages 匯出與初次 `scc` 記憶 (`sa-spec ui --export` / `sa-spec pages` / `finalize --pages`)**：支援匯出唯讀靜態網站，`scc` 歸檔前若 `pagesDeploy` 尚未設定會詢問一次並記錄於 `project/system-spec.md`（後續不再重複詢問）。
+
 ### v0.2.18
 - **Salt Wireframe、OpenAPI Flow Mapping、PDF 排版與 `srs/history` 一致性增強**：
   - **規格驗證與一致檢查**：修正 `uml/wireframe.puml`（`@startsalt`）遇到 `----` 分隔線與 `{{REQ_ID}}` 佔位符時的大括號誤判；放行 OpenAPI `title: { ... }` 單行 flow mapping；於 `sa-spec check` 新增 `srs.md` 與 `history.md` 最後一列版本／狀態一致性檢查（一般模式輸出 `WARNING` 並提醒檢查 `db-schema.md`／`handoff.md`，`--strict` 視為失敗，新增 `SRS_HISTORY_MISMATCH`）。

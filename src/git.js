@@ -340,13 +340,18 @@ function installPreCommitHook(cwd, options = {}) {
     };
   }
 
+  const cliBinAbs = path.resolve(__dirname, "..", "bin", "sa-spec.js").replace(/"/g, '\\"');
   const hookScript = [
     "#!/bin/sh",
     PRE_COMMIT_HOOK_MARKER,
+    'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.npm-global/bin"',
+    "export PATH",
     "if command -v sa-spec >/dev/null 2>&1; then",
     "  sa-spec check --strict",
-    "elif [ -f \"./bin/sa-spec.js\" ] && command -v node >/dev/null 2>&1; then",
-    "  node \"./bin/sa-spec.js\" check --strict",
+    'elif [ -f "./bin/sa-spec.js" ] && command -v node >/dev/null 2>&1; then',
+    '  node "./bin/sa-spec.js" check --strict',
+    `elif [ -f "${cliBinAbs}" ] && command -v node >/dev/null 2>&1; then`,
+    `  node "${cliBinAbs}" check --strict`,
     "fi",
     ""
   ].join("\n");

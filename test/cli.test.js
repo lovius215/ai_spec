@@ -66,8 +66,9 @@ test("#2 & #3 & #10 English init creates localized files, stamps version, uses c
   assert.match(agents, /Specification Loading/);
 
   const spec = fs.readFileSync(path.join(dir, "project", "system-spec.md"), "utf8");
-  assert.match(spec, /Language：English \(en\)/);
-  assert.match(spec, new RegExp(`Spec Version：${PKG_VERSION.replace(/\./g, "\\.")}`));
+  assert.match(spec, /Language:\s*English \(en\)/);
+  assert.match(spec, new RegExp(`Spec Version:\\s*${PKG_VERSION.replace(/\./g, "\\.")}`));
+  assert.doesNotMatch(spec, /：/, "English system-spec.md must not use full-width colons");
 
   const workspaceReadme = fs.readFileSync(path.join(dir, "readme.md"), "utf8");
   assert.ok(workspaceReadme.length < 2000, "workspace readme should be concise, not 37KB package README");
@@ -77,7 +78,7 @@ test("#2 & #3 & #10 English init creates localized files, stamps version, uses c
   assert.equal(newRes.status, 0, newRes.stderr);
 
   const srs = fs.readFileSync(path.join(dir, "project", "REQ-001-auth", "srs.md"), "utf8");
-  assert.match(srs, /- Status：Pending/);
+  assert.match(srs, /- Status:\s*Pending/);
 
   const statusRes = runCli(dir, ["status"]);
   assert.equal(statusRes.status, 0, statusRes.stderr);
@@ -685,8 +686,8 @@ test("#18 URL inline formatting guard, legacy spec version stamping, existing br
   assert.equal(strictAfterUpgrade.status, 0, strictAfterUpgrade.stdout);
 
   assert.match(
-    stampSpecVersionInContent("# Overview\n\n- Status：Draft\n", "0.2.8", "en"),
-    /- Spec Version：0\.2\.8/
+    stampSpecVersionInContent("# Overview\n\n- Status: Draft\n", "0.2.8", "en"),
+    /- Spec Version: 0\.2\.8/
   );
 
   // 3. Existing local branch feat/login should be checked out instead of staying on master
@@ -2174,10 +2175,11 @@ test("#34 main-branch finalize PR guard, OpenAPI parser edge cases, DB heading a
     execFileSync("git", ["init", "--bare"], { cwd: unbornRemote });
     assert.equal(runCli(unbornWork, ["init", "--lang", "en"]).status, 0);
     execFileSync("git", ["remote", "add", "origin", unbornRemote], { cwd: unbornWork });
+    // Before any commit exists, pushBranchToRemote safely skips without src refspec error
+    assert.equal(pushBranchToRemote(unbornWork, "origin", "feat/first-spec"), false);
     const newUnborn = runCli(unbornWork, ["new", "--name", "first-spec", "--branch", "--no-ui"]);
     assert.equal(newUnborn.status, 0, newUnborn.stderr);
     assert.doesNotMatch(newUnborn.stderr, /src refspec/);
-    assert.equal(pushBranchToRemote(unbornWork, "origin", "feat/first-spec"), false);
 
     // 5. --no-ui skips wireframe.puml, marks localized no-UI note, and passes check --strict
     const draftDir = path.join(unbornWork, "project", "first-spec");
@@ -4287,13 +4289,16 @@ test("#48 Salt wireframe braces, OpenAPI flow mapping title, PDF SVG/JSON CSS, a
   assert.ok(strictJson.issues.some((i) => i.rule === "SRS_HISTORY_MISMATCH"));
 
   // Align srs.md to v0.2 / 已確認 (and handoff/db-schema status) -> strict passes
-  fs.writeFileSync(
-    path.join(reqDir, "srs.md"),
-    fs.readFileSync(path.join(reqDir, "srs.md"), "utf8")
-      .replace("- 狀態：待確認", "- 狀態：已確認")
-      .replace("- 最新版本：v0.1", "- 最新版本：v0.2"),
-    "utf8"
-  );
+  for (const f of ["srs.md", "handoff.md", "db-schema.md"]) {
+    const p = path.join(reqDir, f);
+    fs.writeFileSync(
+      p,
+      fs.readFileSync(p, "utf8")
+        .replace("- 狀態：待確認", "- 狀態：已確認")
+        .replace("- 最新版本：v0.1", "- 最新版本：v0.2"),
+      "utf8"
+    );
+  }
   const passStrict = runCli(dir, ["check", "--strict", "--json"]);
   assert.equal(passStrict.status, 0, passStrict.stdout);
   const passJson = JSON.parse(passStrict.stdout);
@@ -4561,9 +4566,186 @@ test("#50 static Pages export (ui --export) and commit-time pagesDeploy preferen
   assert.equal(gitlabRes.status, 0, gitlabRes.stderr);
   assert.equal(fs.readFileSync(path.join(ws, ".gitlab-ci.yml"), "utf8"), customGitlabCi);
 
-  // Updating preference to none via `sa-spec pages --provider none`
+  // Updating preference to none via `sa-spec pages --provider none` also removes generated GitHub workflow
   const noneRes = runCli(ws, ["pages", "--provider", "none"]);
   assert.equal(noneRes.status, 0, noneRes.stderr);
+  assert.equal(fs.existsSync(path.join(ws, ".github", "workflows", "sa-spec-pages.yml")), false);
   const instNone = JSON.parse(runCli(ws, ["instructions", "commit", "--json"]).stdout);
   assert.equal(instNone.context.systemSpec.pagesDeploy, "none");
+});
+
+test("#51 v0.3.0 QA audit regression suite: packaging, SVG XSS, symlink guard, OpenAPI parser, unborn Git, restore sync, and Pages CI", async (t) => {
+  const { Readable } = require("stream");
+  const { sanitizeSvg } = require("../src/pdf");
+  const { createUiRequestHandler, exportStaticUi } = require("../src/ui");
+
+  // 1. package.json files includes ui.sh and ui.bat, and ui.bat uses valid Windows CMD node version parsing
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
+  assert.ok(pkg.files.includes("ui.sh"), "package.json files must include ui.sh");
+  assert.ok(pkg.files.includes("ui.bat"), "package.json files must include ui.bat");
+  const uiBatRaw = fs.readFileSync(path.join(ROOT_DIR, "ui.bat"), "utf8");
+  assert.doesNotMatch(uiBatRaw, /\\'/, "ui.bat must not contain escaped single quotes inside node -p");
+  assert.match(uiBatRaw, /delims=\./);
+
+  // 2. SVG XSS bypasses (SMIL entity-encoded href & HTML5 desc/title integration point) + preserveAspectRatio
+  const xssSvg =
+    '<svg preserveAspectRatio="none"><desc><button formaction="javascript:alert(1)">click</button><base href="https://evil.example/"/></desc>' +
+    '<a href="#"><set attributeName="&#x68;ref" to="javascript:alert(2)"/><text>hi</text></a></svg>';
+  const cleanedSvg = sanitizeSvg(xssSvg);
+  assert.doesNotMatch(cleanedSvg, /<set\b/i);
+  assert.doesNotMatch(cleanedSvg, /<button\b/i);
+  assert.doesNotMatch(cleanedSvg, /<base\b/i);
+  assert.doesNotMatch(cleanedSvg, /javascript:/i);
+  assert.match(cleanedSvg, /preserveAspectRatio="xMidYMid meet"/);
+
+  // 3. Non-spec directory UI startup + symlink escape guard + security headers + OpenAPI :cancel & array<string>
+  const nonSpec = makeTempDir("sa-spec-qa-nonspec-");
+  const ws = makeTempDir("sa-spec-qa-ws-");
+  const secretDir = makeTempDir("sa-spec-qa-secret-");
+  const regDir = makeTempDir("sa-spec-qa-reg-");
+  t.after(() => {
+    fs.rmSync(nonSpec, { recursive: true, force: true });
+    fs.rmSync(ws, { recursive: true, force: true });
+    fs.rmSync(secretDir, { recursive: true, force: true });
+    fs.rmSync(regDir, { recursive: true, force: true });
+  });
+
+  const prevReg = process.env.SA_SPEC_UI_WORKSPACES_FILE;
+  process.env.SA_SPEC_UI_WORKSPACES_FILE = path.join(regDir, "workspaces.json");
+  t.after(() => {
+    if (prevReg === undefined) delete process.env.SA_SPEC_UI_WORKSPACES_FILE;
+    else process.env.SA_SPEC_UI_WORKSPACES_FILE = prevReg;
+  });
+
+  const handlerEmpty = createUiRequestHandler({
+    initialCwd: nonSpec,
+    rootDir: ROOT_DIR,
+    packageVersion: PKG_VERSION,
+    getExpectedPort: () => 4310
+  });
+  const callHandler = async (h, method, reqPath, rawPayload = null, headers = {}) => {
+    const req = Readable.from(rawPayload !== null ? [Buffer.from(rawPayload, "utf8")] : []);
+    req.method = method;
+    req.url = reqPath;
+    req.headers = headers;
+    let statusCode = 200;
+    const chunks = [];
+    const res = {
+      writableEnded: false,
+      destroyed: false,
+      writeHead(code) { statusCode = code; },
+      end(chunk) { if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8")); this.writableEnded = true; }
+    };
+    await h(req, res);
+    return { status: statusCode, text: Buffer.concat(chunks).toString("utf8") };
+  };
+
+  // Non-spec initialCwd returns empty current instead of invalid path
+  const wsEmpty = JSON.parse((await callHandler(handlerEmpty, "GET", "/api/workspaces")).text);
+  assert.equal(wsEmpty.current, "");
+  assert.equal(wsEmpty.workspaces.length, 0);
+
+  // Sec-Fetch-Site: cross-site, Host spoofing, form text/plain POST -> 403; bad JSON -> 400; >64KB -> 413
+  assert.equal((await callHandler(handlerEmpty, "POST", "/api/pick-folder", null, { "sec-fetch-site": "cross-site" })).status, 403);
+  assert.equal((await callHandler(handlerEmpty, "GET", "/api/workspaces", null, { host: "user@127.0.0.1:4310" })).status, 403);
+  assert.equal((await callHandler(handlerEmpty, "POST", "/api/workspaces", "{}", { "content-type": "text/plain" })).status, 403);
+  assert.equal((await callHandler(handlerEmpty, "POST", "/api/workspaces", "{bad json", { "content-type": "application/json" })).status, 400);
+  assert.equal((await callHandler(handlerEmpty, "POST", "/api/workspaces", "a".repeat(70000), { "content-type": "application/json" })).status, 413);
+
+  // Init workspace + create REQ with :cancel OpenAPI path + array<string> + symlinked system-spec
+  assert.equal(runCli(ws, ["init", "--lang", "zh-TW"]).status, 0);
+  assert.equal(runCli(ws, ["new", "--id", "REQ-001", "--name", "orders", "--no-ui"]).status, 0);
+  const oaYaml = [
+    "openapi: 3.0.3",
+    "info:",
+    '  title: "Orders API"',
+    '  version: "1.0.0"',
+    "paths:",
+    '  "/v1/orders/{id}:cancel":',
+    "    post:",
+    '      summary: "取消訂單"',
+    "      responses:",
+    '        "200":',
+    '          description: "OK"',
+    "components:",
+    "  schemas:",
+    "    OrderPayload:",
+    "      type: object",
+    "      properties:",
+    "        tags:",
+    "          type: array",
+    "          items:",
+    "            type: string",
+    '          description: "標籤清單"',
+    "        createdAt:",
+    "          format: date-time",
+    "          type: string",
+    ""
+  ].join("\n");
+  fs.writeFileSync(path.join(ws, "project", "REQ-001-orders", "openapi.yaml"), oaYaml, "utf8");
+
+  const secretFile = path.join(secretDir, "secret.txt");
+  fs.writeFileSync(secretFile, "TOP_SECRET_LEAK_MARKER", "utf8");
+  fs.unlinkSync(path.join(ws, "project", "system-spec.md"));
+  fs.symlinkSync(secretFile, path.join(ws, "project", "system-spec.md"));
+
+  const handlerWs = createUiRequestHandler({ initialCwd: ws, rootDir: ROOT_DIR, packageVersion: PKG_VERSION });
+  const projPayload = JSON.parse((await callHandler(handlerWs, "GET", `/api/project?ws=${encodeURIComponent(ws)}`)).text);
+  assert.equal(projPayload.docs.systemSpec.exists, false, "Symlink escaping workspace must not be read");
+  assert.doesNotMatch(JSON.stringify(projPayload), /TOP_SECRET_LEAK_MARKER/);
+
+  const reqPayload = JSON.parse((await callHandler(handlerWs, "GET", `/api/req?ws=${encodeURIComponent(ws)}&dir=REQ-001-orders&deprecated=0`)).text);
+  assert.equal(reqPayload.files.openapi.details.endpoints.length, 1);
+  assert.equal(reqPayload.files.openapi.details.endpoints[0].path, "/v1/orders/{id}:cancel");
+  const tagsProp = reqPayload.files.openapi.details.schemas[0].properties.find((p) => p.name === "tags");
+  const createdProp = reqPayload.files.openapi.details.schemas[0].properties.find((p) => p.name === "createdAt");
+  assert.equal(tagsProp.type, "array<string>");
+  assert.equal(createdProp.type, "string (date-time)");
+
+  // Static export: rejects dangerous paths, cleans stale files, writes .nojekyll
+  assert.throws(() => exportStaticUi(ws, ".", { packageVersion: PKG_VERSION }));
+  assert.throws(() => exportStaticUi(ws, "project/out", { packageVersion: PKG_VERSION }));
+  const staleDir = path.join(ws, "dist-site", "data", "reqs");
+  fs.mkdirSync(staleDir, { recursive: true });
+  fs.writeFileSync(path.join(staleDir, "stale-old.json"), "{}", "utf8");
+  exportStaticUi(ws, "dist-site", { packageVersion: PKG_VERSION });
+  assert.equal(fs.existsSync(path.join(ws, "dist-site", ".nojekyll")), true);
+  assert.equal(fs.existsSync(path.join(staleDir, "stale-old.json")), false);
+
+  // 4. Unborn Git repo end-to-end: init (no manual commit) -> new --branch -> pages -> finalize auto-merge -> deprecate -> restore -> check --strict
+  const freshWs = makeTempDir("sa-spec-qa-unborn-");
+  t.after(() => fs.rmSync(freshWs, { recursive: true, force: true }));
+  // Empty dir rejects `sa-spec pages --provider github`
+  assert.notEqual(runCli(freshWs, ["pages", "--provider", "github"]).status, 0);
+
+  assert.equal(runCli(freshWs, ["init", "--lang", "zh-TW"]).status, 0);
+  execFileSync("git", ["config", "user.name", "QA Tester"], { cwd: freshWs });
+  execFileSync("git", ["config", "user.email", "qa@example.com"], { cwd: freshWs });
+
+  const newBranchRes = runCli(freshWs, ["new", "--name", "billing", "--no-ui", "--branch"]);
+  assert.equal(newBranchRes.status, 0, newBranchRes.stderr);
+  assert.equal(execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: freshWs, encoding: "utf8" }).trim(), "feat/billing");
+
+  // Run `sa-spec pages --provider github` separately before finalize: workflow must be staged and not block auto-merge
+  const pagesRes = runCli(freshWs, ["pages", "--provider", "github"]);
+  assert.equal(pagesRes.status, 0, pagesRes.stderr);
+  const ghWf = fs.readFileSync(path.join(freshWs, ".github", "workflows", "sa-spec-pages.yml"), "utf8");
+  assert.match(ghWf, /plantuml/);
+
+  const finUnborn = runCli(freshWs, ["finalize", "--name", "billing", "--skip-check"]);
+  assert.equal(finUnborn.status, 0, finUnborn.stderr);
+  const branchAfterFin = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: freshWs, encoding: "utf8" }).trim();
+  assert.match(branchAfterFin, /^(?:main|master)$/, "Should auto-merge back to main/master even from unborn init repo");
+  assert.equal(fs.existsSync(path.join(freshWs, "project", "REQ-001-billing", "srs.md")), true);
+
+  // Deprecate then restore standard template (with `- 最新版本：v0.1`): srs.md version must stay synced with history.md!
+  const depRes = runCli(freshWs, ["deprecate", "--id", "REQ-001", "--reason", "Sunset", "--no-branch"]);
+  assert.equal(depRes.status, 0, depRes.stderr);
+  const restRes = runCli(freshWs, ["restore", "--id", "REQ-001", "--reason", "Reopen", "--no-branch"]);
+  assert.equal(restRes.status, 0, restRes.stderr);
+  const restoredSrs = fs.readFileSync(path.join(freshWs, "project", "REQ-001-billing", "srs.md"), "utf8");
+  assert.match(restoredSrs, /- 最新版本：v0\.3/);
+  const strictAfterRestore = runCli(freshWs, ["check", "--strict", "--json"]);
+  const strictJson = JSON.parse(strictAfterRestore.stdout);
+  assert.equal(strictJson.warnings.filter((w) => w.rule === "SRS_HISTORY_MISMATCH").length, 0);
 });
