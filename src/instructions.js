@@ -7,6 +7,7 @@ const {
   extractStatusFromContent,
   extractSpecVersion,
   extractMergeStrategy,
+  extractPagesDeploy,
   parseIndexRows,
   buildIndexMarkdown,
   buildSystemSpecMarkdown,
@@ -174,6 +175,7 @@ const STAGE_CONFIG = {
     recommendedTemplates: ["history", "index", "system-spec"],
     steps: [
       "先確認已獲使用者明確同意後，才可將 srs.md / handoff.md / db-schema.md 狀態改為「已審核」，並依確認內容更新 project/system-spec.md、補齊 handoff.md 11 項必要章節與 history.md（未經確認不可標示「已審核」）。",
+      "檢查目前工作區的 Pages 自動部署設定（context.systemSpec.pagesDeploy）：若為 \"unset\"（尚未詢問過），在執行 finalize 前先詢問使用者是否要啟用 Pages 自動部署（github / gitlab / bitbucket / none），並透過 sa-spec finalize --pages <choice> 寫入 project/system-spec.md 與產生對應 CI workflow；若已有設定（含 none）則直接沿用，不再重複詢問。",
       "於定號合併前執行 sa-spec check --strict 通過前置品質閘門（交付物齊全、單檔單圖、契約一致、已審核無待補充 / TBD）。",
       "執行 sa-spec finalize --name <slug-or-REQ-xxx>：若有 Git remote 先推分支並 fetch --prune 遠端狀態；新需求自動向主分支（main/master 與遠端主分支）查詢最新可用序號定號 REQ-xxx 並替換 {{REQ_ID}}，既有 REQ-xxx 修訂則自動保留原編號，同時更新 project/index.md 與既有 mindmap.puml。",
       "預設 auto-merge 模式會在工作區乾淨後自動建立 commit、切回主分支合併、推送主分支至 remote，並自動刪除本機與遠端 feature 分支（若遠端主分支受保護推送失敗，則自動退回並保留 feature 分支改走 PR；若需強制 PR 模式可加 --pr / --no-merge 或設 合併策略：pr）。",
@@ -190,7 +192,8 @@ const STAGE_CONFIG = {
       "已先推 feature 分支並 fetch 遠端，由主分支最新序號定號，無 {{REQ_ID}} 殘留",
       "sa-spec check --strict 通過（交付物完整、單檔單圖、序號唯一、index.md 同步）",
       "commit 僅包含本次歸檔相關檔案，訊息符合 docs(REQ-xxx): 名稱 - 說明 格式",
-      "已依合併策略完成 auto-merge/push 或推送 feature 分支等待 PR"
+      "已依合併策略完成 auto-merge/push 或推送 feature 分支等待 PR",
+      "Pages 自動部署設定（pagesDeploy）已於初次歸檔前確認並記錄於 project/system-spec.md（已設定者未重複詢問）"
     ],
     businessChecklist: [
       "歸檔內容為使用者明確確認的最終版本（未經確認未標示為「已審核」）",
@@ -464,11 +467,13 @@ function collectWorkspaceContext(cwd, isSourceRepoFlag, packageVersion) {
   let systemSpecStatus = null;
   let recordedSpecVersion = null;
   let mergeStrategy = "auto-merge";
+  let pagesDeploy = "unset";
   if (isExistingFile(systemSpecPath)) {
     const content = fs.readFileSync(systemSpecPath, "utf8");
     systemSpecStatus = extractStatusFromContent(content) || "未標示";
     recordedSpecVersion = extractSpecVersion(content);
     mergeStrategy = extractMergeStrategy(content);
+    pagesDeploy = extractPagesDeploy(content);
   }
 
   const requirements = isExistingFile(indexPath)
@@ -519,7 +524,8 @@ function collectWorkspaceContext(cwd, isSourceRepoFlag, packageVersion) {
       status: systemSpecStatus,
       specVersion: recordedSpecVersion,
       versionMatch: !recordedSpecVersion || recordedSpecVersion === packageVersion,
-      mergeStrategy
+      mergeStrategy,
+      pagesDeploy
     },
     requirements: {
       count: requirements.length,
@@ -549,6 +555,7 @@ function formatContextLines(context) {
         : ""
     }`,
     `- 合併策略: ${context.systemSpec.mergeStrategy}`,
+    `- Pages 自動部署: ${context.systemSpec.pagesDeploy === "unset" ? "尚未設定（scc 前請詢問使用者，決定後記住不再重複詢問）" : context.systemSpec.pagesDeploy}`,
     `- Git 狀態: ${
       context.git.isGitRepo
         ? `branch=${context.git.branch || "detached"}, main=${context.git.mainBranch || "未設定"}, remote=${context.git.remote || "無"}`

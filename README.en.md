@@ -135,6 +135,8 @@ In daily workflows, humans only run **`sa-spec init`** and **`sa-spec upgrade`**
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | Converts a `.md` file or requirement (`REQ-001`) to PDF (or `--html` for browserless CI output; privacy-safe local `plantuml` by default). |
 | `sa-spec impact [--json]` | Scans `project/` to build a lightweight cross-requirement API / DB impact matrix and highlight overlapping endpoints or tables (also embedded in `instructions analyze`). |
 | `sa-spec map [--focus <REQ-001\|table\|api>] [--puml] [--html] [--output <path>] [--json]` | Builds a cross-requirement relationship & risk mind map with 1-hop / 2-hop blast radius, explainable risk scoring (`HIGH`/`MEDIUM`/`LOW`), PlantUML `@startmindmap` (`--puml`), and offline interactive SVG HTML (`--html`). Automatically checked on `new`, `revise`, and `instructions analyze`. |
+| `sa-spec ui [--port 4310] [--no-open] [--export [dir]] [--online-uml]` | Starts the local **Web Spec Studio** (or launch via root `ui.sh` / `ui.bat` with Node.js 18+ check) to browse multi-workspace SRS, UML, OpenAPI, DB Schema, and Risk Map with `REQ-xxx` / `refs.md` hyperlinks, `master-schema` table quick-jump, and `TOP` button; pass `--export [dir]` to emit a static read-only site for GitHub / GitLab / Bitbucket Pages. |
+| `sa-spec pages [--provider github\|gitlab\|bitbucket\|none]` | Inspects or configures **Pages auto-deploy** in `project/system-spec.md` and generates CI workflows when missing; before the first `scc` (`spec:commit`), AI asks once and remembers your choice (or pass `--pages` to `finalize`). |
 | `sa-spec reindex` | Scans `project/REQ-*` directories and dynamically rebuilds `project/index.md` sorted by numerical ID with extracted SRS title and summary. |
 | `sa-spec check [--strict] [--json] [--allow-multi-req]` | Validates required files, duplicate IDs, cross-file consistency, OpenAPI YAML structure, and deliverable integrity (`--json` emits machine-readable rule codes & fix hints; `--strict` also fails on version mismatch, legacy `skills/`/`rules/`, or unflagged multi-`REQ-*` edits unless `--allow-multi-req` is passed). |
 | `sa-spec hooks [install\|remove\|status] [--force]` | Installs, removes, or checks the Git `pre-commit` hook that automatically runs `sa-spec check --strict` before commits (preserving custom hooks unless `--force` is given). |
@@ -144,6 +146,20 @@ In daily workflows, humans only run **`sa-spec init`** and **`sa-spec upgrade`**
 </details>
 
 > **CLI Guarantees vs. AI Guidelines**: The CLI deterministically enforces file structure, sequential ID uniqueness, index sync, OpenAPI/YAML/PlantUML syntax pre-checks, cross-file UI/status/API contract consistency, approved-spec placeholder blocking, and multi-REQ scope lock. Semantic requirement conflict analysis (filtering via `sa-spec impact` & `riskMap` first), pre-task/dual checklists, and **risk-gated subagent review** (`LOW`/`MEDIUM`-risk with `< 3` related `REQ-*` self-reviewed in main chat; 1 read-only reviewer subagent dispatched only when `HIGH` risk or `>= 3` related `REQ-*`) are AI workflow guidelines.
+
+---
+
+## Local Web Spec Studio (`sa-spec ui`) & Pages Deployment
+
+Prefer browsing specs visually instead of opening dozens of Markdown and `.puml` files? Launch the built-in local Web UI:
+
+- **Launch**: Run `sa-spec ui` (defaults to `http://127.0.0.1:4310`, supports `--port` / `--no-open`), or run `./ui.sh` (macOS/Linux) / `ui.bat` (Windows) from the repo root (checks Node.js 18+ automatically). `sa-spec init` and `sa-spec upgrade` auto-register your workspace.
+- **Navigation & Quick Jump**:
+  - Switch between multiple local `sa-spec` workspaces or add one via `+ 加入專案目錄` (native OS folder picker).
+  - Click any `REQ-xxx` ID anywhere to jump straight to its **SRS** tab; click links in `refs.md` to open target specs; click any table in `master-schema` to scroll & highlight that table's columns; use the footer/floating `↑ TOP` button on long pages.
+  - Browse `SRS`, `UML` (SVG), `OpenAPI`, `DB Schema`, `Handoff`, `History`, and the interactive `Risk Map`, or trigger `Check --strict`, `Reindex`, and `Export PDF` from the top bar.
+- **Static Pages Auto-Deploy (GitHub / GitLab / Bitbucket)**:
+  - Before your first `scc` (`spec:commit`), AI asks once whether to enable Pages auto-deploy and remembers your choice in `project/system-spec.md`. CI then runs `sa-spec ui --export` on main-branch merges (or run `sa-spec ui --export [dir]` / `sa-spec pages --provider <github|gitlab|bitbucket|none>` manually).
 
 ---
 

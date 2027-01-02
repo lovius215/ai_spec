@@ -135,6 +135,8 @@ sa-spec --version
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 指定した `.md` または要件（`REQ-001`）を PDF 出力します（`--html` でブラウザ不要のスタンドアロン HTML 出力も可・デフォルトはローカル `plantuml` のみ）。 |
 | `sa-spec impact [--json]` | `project/` をスキャンし、要件間の API / DB 影響マトリクスと重複候補を軽量出力します（`instructions analyze` にも自動統合）。 |
 | `sa-spec map [--focus <REQ-001\|table\|api>] [--puml] [--html] [--output <path>] [--json]` | 要件間の**関連・リスクマインドマップ**を生成（1-hop 直接影響・2-hop 連鎖影響範囲・高/中/低リスク評価、PlantUML `@startmindmap` とオフライン対話型 HTML 対応；`new`/`revise`/`instructions analyze` で自動検証）。 |
+| `sa-spec ui [--port 4310] [--no-open] [--export [dir]] [--online-uml]` | ローカル **Web 仕様スタジオ**を起動します（ルート直下の `ui.sh` / `ui.bat` で Node.js 18+ を自動確認して起動可能）。複数ワークスペース切替、SRS／UML／OpenAPI／DB Schema／Risk Map 閲覧、`REQ-xxx`・`refs.md` リンク、`master-schema` テーブルジャンプ、`TOP` ボタンに対応し、`--export [dir]` で GitHub / GitLab / Bitbucket Pages 向け静的サイトも出力できます。 |
+| `sa-spec pages [--provider github\|gitlab\|bitbucket\|none]` | **Pages 自動デプロイ**設定（`project/system-spec.md`）の確認・変更と CI ワークフロー生成を行います。初回 `scc`（`spec:commit`）前に一度だけ確認して記憶し、次回以降は再質問しません（`finalize --pages` でも指定可能）。 |
 | `sa-spec reindex` | `project/REQ-*` をスキャンし、SRS のタイトル・概要を抽出して `project/index.md` を再構築します。 |
 | `sa-spec check [--strict] [--json] [--allow-multi-req]` | 必須ファイル・番号重複・ドキュメント間整合性・OpenAPI YAML 構造・成果物完全性を検証します（`--json` で機械可読な修正ヒントを出力、`--strict` ではバージョン不一致・旧 `skills/`/`rules/`・複数 `REQ-*` 同時変更も失敗扱い、`--allow-multi-req` で許可）。 |
 | `sa-spec hooks [install\|remove\|status] [--force]` | コミット前に `sa-spec check --strict` を自動実行する Git `pre-commit` hook を導入・削除・確認します（既存のカスタム hook は保護）。 |
@@ -144,6 +146,20 @@ sa-spec --version
 </details>
 
 > **CLI の確定的保証 vs. AI ガイドライン**：CLI はファイル構成・番号一意性・索引同期・OpenAPI/YAML/PlantUML 構文検査・ドキュメント間整合性・承認済みプレースホルダー遮断・スコープロックを決定的に検証します。業務上の意味的競合分析（`sa-spec impact` / `riskMap` で事前絞り込み）、二重チェックリスト、および**リスク閾値 Subagent レビュー**（`LOW` / `MEDIUM` かつ関連要件 3 件未満はメイン会話で自審、HIGH または関連要件 3 件以上のみ読み取り専用 Subagent を 1 体派遣）は AI 規範として運用されます。
+
+---
+
+## ローカル Web 仕様スタジオ（`sa-spec ui`）と Pages デプロイ
+
+エディタで複数の Markdown や `.puml` を切り替える代わりに、組み込みのローカル Web UI で仕様全体を閲覧できます：
+
+- **起動方法**：プロジェクト直下で `sa-spec ui`（既定 `http://127.0.0.1:4310`、`--port` / `--no-open` 対応）を実行するか、ルート直下の `./ui.sh`（macOS/Linux）・`ui.bat`（Windows、Node.js 18+ 自動確認）を起動します。`init` / `upgrade` 実行時に自動でワークスペース登録されます。
+- **主な機能とクイックジャンプ**：
+  - 複数のローカル `sa-spec` プロジェクトの切替や、OS フォルダ選択ダイアログからの追加に対応。
+  - 本文中の `REQ-xxx` をクリックすると該当 **SRS** へ直接ジャンプし、`refs.md` のリンクや `master-schema` のテーブル選択による即座のスクロール・ハイライト、ページ下部／右下の `↑ TOP` ボタンを備えています。
+  - `SRS`、`UML`（SVG）、`OpenAPI`、`DB Schema`、`Handoff`、`History`、対話型 `Risk Map` の閲覧に加え、上部バーから `Check --strict`、`Reindex`、PDF 出力も実行できます。
+- **静的 Pages 自動デプロイ（GitHub / GitLab / Bitbucket）**：
+  - 初回 `scc`（`spec:commit`）前に AI が一度だけ Pages 自動デプロイ要否を確認して `project/system-spec.md` に記録し、以降は再質問しません。主ブランチへのマージ時に CI が `sa-spec ui --export` を自動実行します（手動では `sa-spec ui --export [dir]` / `sa-spec pages --provider <...>` も利用可能）。
 
 ---
 

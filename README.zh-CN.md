@@ -135,6 +135,8 @@ sa-spec --version
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 将指定 `.md` 或需求（`REQ-001`）合并或拆分导出为 PDF（或 `--html` 导出不依赖浏览器的独立 HTML；默认仅使用本机 `plantuml`）。 |
 | `sa-spec impact [--json]` | 扫描 `project/` 生成跨需求 API / DB 轻量影响矩阵并提示潜在重叠冲突（同步注入 `sa-spec instructions analyze`）。 |
 | `sa-spec map [--focus <REQ-001\|table\|api>] [--puml] [--html] [--output <path>] [--json]` | 生成全项目**关联与风险脑图**（含 1-hop 直接影响、2-hop 连锁爆炸半径、红/黄/绿可解释风险评级，支持 PlantUML `@startmindmap` 与离线交互式 HTML 图谱；`new`、`revise`、`instructions analyze` 自动触发检查）。 |
+| `sa-spec ui [--port 4310] [--no-open] [--export [dir]] [--online-uml]` | 启动本机 **Web 规格工作台**（或通过根目录 `ui.sh` / `ui.bat` 一键启动，自动检查 Node.js 18+）：支持多项目切换、浏览 SRS/UML/OpenAPI/DB Schema/Risk Map、`REQ-xxx` 与 `refs.md` 超链接跳转、`master-schema` 数据表快速定位与 `TOP` 按钮；加 `--export [dir]` 可导出纯静态站点用于 GitHub / GitLab / Bitbucket Pages。 |
+| `sa-spec pages [--provider github\|gitlab\|bitbucket\|none]` | 查看或配置静态 **Pages 自动部署**偏好（写入 `project/system-spec.md` 并在无现有配置时生成 CI 工作流）；首次 `scc`（`spec:commit`）前 AI 会询问一次并记住选择，后续不再重复询问（也可搭配 `finalize --pages` 指定）。 |
 | `sa-spec reindex` | 扫描 `project/REQ-*` 目录，按数字序号重新生成 `project/index.md` 并提取 SRS 标题与摘要。 |
 | `sa-spec check [--strict] [--json] [--allow-multi-req]` | 校验项目必要文件、编号唯一性、跨文件契约一致性、OpenAPI YAML 结构与交付物完整度（`--json` 输出结构化规则码与修复建议；`--strict` 同时严查规范版本、旧版 `skills/`/`rules/` 与未授权多 `REQ-*` 目录修改，可用 `--allow-multi-req` 放行）。 |
 | `sa-spec hooks [install\|remove\|status] [--force]` | 安装、移除或查看 Git `pre-commit` hook（提交前自动运行 `sa-spec check --strict`，并保护现有自定义 hook）。 |
@@ -144,6 +146,20 @@ sa-spec --version
 </details>
 
 > **CLI 确定性保证 vs. AI 规范约束**：CLI 确定性负责文件结构、编号唯一性、索引同步、OpenAPI/YAML/PlantUML 语法预检、跨文件契约比对、已审核占位内容拦截与多需求范围锁定；业务语义冲突判断（优先用 `sa-spec impact` 与 `riskMap` 过滤相关需求）、双重检查清单，以及**风险门槛 Subagent 审查**（`LOW` / `MEDIUM` 风险且关联 < 3 主对话自审；仅在 `HIGH` 风险或关联需求 ≥ 3 个时派 1 个只读 Subagent 针对相关 `REQ-*` 挑错）由 AI 规范指引执行。
+
+---
+
+## 本机 Web 规格工作台（`sa-spec ui`）与 Pages 部署
+
+不想只在编辑器里翻找 Markdown 与 `.puml`？可以直接使用内置本机 Web UI 浏览完整系统规格：
+
+- **启动方式**：在项目目录执行 `sa-spec ui`（默认 `http://127.0.0.1:4310`，支持 `--port` / `--no-open`），或在根目录运行 `./ui.sh`（macOS/Linux）/ `ui.bat`（Windows，自动检查 Node.js 18+）。`sa-spec init` 与 `sa-spec upgrade` 会自动注册当前项目。
+- **主要功能与快速跳转**：
+  - 支持切换多个本机 `sa-spec` 项目，或通过系统文件夹选择器加入目录。
+  - 点击任意 `REQ-xxx` 编号直达对应 **SRS**；点击 `refs.md` 关联链接直达目标规格；在 `master-schema` 点选表名立即滚动并高亮定位；长页面底部与右下角提供 `↑ TOP` 按钮。
+  - 支持浏览 `SRS`、`UML`（SVG）、`OpenAPI`、`DB Schema`、`Handoff`、`History` 与交互式 `Risk Map`，并可一键运行 `Check --strict`、`Reindex` 与导出 PDF。
+- **静态 Pages 自动部署（GitHub / GitLab / Bitbucket）**：
+  - 首次 `scc`（`spec:commit`）前 AI 会询问一次是否启用 Pages 自动部署并记录到 `project/system-spec.md`（后续不再重复询问），合并回主分支后由 CI 自动执行 `sa-spec ui --export` 发布（也可手动执行 `sa-spec ui --export [dir]` 或 `sa-spec pages --provider <...>`）。
 
 ---
 

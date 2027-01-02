@@ -26,11 +26,11 @@ function makeTempDir(prefix = "sa-spec-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function runCli(cwd, args = []) {
+function runCli(cwd, args = [], extraEnv = {}) {
   return spawnSync(process.execPath, [CLI_PATH, ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, SA_SPEC_NO_UML_NET: "1" }
+    env: { ...process.env, SA_SPEC_NO_UML_NET: "1", SA_SPEC_NO_UI_REGISTER: "1", ...extraEnv }
   });
 }
 
@@ -2749,7 +2749,7 @@ test("#38 regression audit fixes: mindmap PlantUML colors, table FK & case-insen
       { mode: 0o755 }
     );
 
-    const shimEnv = { ...process.env, SA_SPEC_NO_UML_NET: "1", PATH: `${shimBinDir}:${process.env.PATH || ""}` };
+    const shimEnv = { ...process.env, SA_SPEC_NO_UML_NET: "1", SA_SPEC_NO_UI_REGISTER: "1", PATH: `${shimBinDir}:${process.env.PATH || ""}` };
     const runWorkACli = (cliArgs) =>
       spawnSync(process.execPath, [CLI_PATH, ...cliArgs], { cwd: workA, encoding: "utf8", env: shimEnv });
 
@@ -3438,7 +3438,10 @@ test("#41 Tier-1 upgrades: API path param normalization, sensitive-domain denois
         { id: "REQ-002", dir: "REQ-002-order-detail", title: "Order Detail", apis: ["GET /api/v1/orders/{orderId}"] }
       ]
     });
-    assert.match(normalizedRefsMd, /^\| `GET \/api\/v1\/orders\/\{\*\}` \| REQ-001, REQ-002 \|$/m);
+    assert.match(
+      normalizedRefsMd,
+      /^\| `GET \/api\/v1\/orders\/\{\*\}` \| \[REQ-001\]\(\.\/REQ-001-orders\/openapi\.yaml\), \[REQ-002\]\(\.\/REQ-002-order-detail\/openapi\.yaml\) \|$/m
+    );
     assert.doesNotMatch(normalizedRefsMd, /^\| `GET \/api\/v1\/orders\/\{orderId\}` \|/m);
 
     const parsedTables = extractDbTableSchemas(`
@@ -4125,7 +4128,7 @@ test("#47 regression tests for PDF, Instructions, Symlink Rules, and Windows/She
   // 5. Windows .bat CRLF line endings and .gitattributes
   const gitAttrs = fs.readFileSync(path.join(ROOT_DIR, ".gitattributes"), "utf8");
   assert.match(gitAttrs, /^\*\.bat text eol=crlf/m);
-  for (const bat of ["install.bat", "update.bat", "uninstall.bat"]) {
+  for (const bat of ["install.bat", "update.bat", "uninstall.bat", "ui.bat"]) {
     const raw = fs.readFileSync(path.join(ROOT_DIR, bat), "utf8");
     assert.ok(raw.includes("\r\n"), `${bat} must use CRLF line endings`);
     assert.equal(/(^|[^\r])\n/.test(raw), false, `${bat} must not contain lone LF`);
@@ -4296,4 +4299,267 @@ test("#48 Salt wireframe braces, OpenAPI flow mapping title, PDF SVG/JSON CSS, a
   const passJson = JSON.parse(passStrict.stdout);
   assert.equal(passJson.ok, true);
   assert.equal(passJson.warnings.length, 0);
+});
+
+test("#49 sa-spec ui local web studio serves workspaces, req specs, risk map, and deterministic actions", async (t) => {
+  const { Readable } = require("stream");
+  const { createUiRequestHandler } = require("../src/ui");
+
+  const ws1 = makeTempDir("sa-spec-ui-ws1-");
+  const ws2 = makeTempDir("sa-spec-ui-ws2-");
+  const nonSpecDir = makeTempDir("sa-spec-ui-bad-");
+  const regDir = makeTempDir("sa-spec-ui-reg-");
+  t.after(() => {
+    fs.rmSync(ws1, { recursive: true, force: true });
+    fs.rmSync(ws2, { recursive: true, force: true });
+    fs.rmSync(nonSpecDir, { recursive: true, force: true });
+    fs.rmSync(regDir, { recursive: true, force: true });
+  });
+
+  const prevReg = process.env.SA_SPEC_UI_WORKSPACES_FILE;
+  process.env.SA_SPEC_UI_WORKSPACES_FILE = path.join(regDir, "workspaces.json");
+  t.after(() => {
+    if (prevReg === undefined) delete process.env.SA_SPEC_UI_WORKSPACES_FILE;
+    else process.env.SA_SPEC_UI_WORKSPACES_FILE = prevReg;
+  });
+
+  assert.equal(runCli(ws1, ["init", "--lang", "zh-TW"]).status, 0);
+  assert.equal(runCli(ws1, ["new", "--name", "cart", "--no-ui"]).status, 0);
+  assert.equal(runCli(ws1, ["finalize", "--name", "cart"]).status, 0);
+  assert.equal(runCli(ws2, ["init", "--lang", "en"]).status, 0);
+
+  const badPortRes = runCli(ws1, ["ui", "--port", "not-a-port", "--no-open"]);
+  assert.notEqual(badPortRes.status, 0);
+
+  const handler = createUiRequestHandler({
+    initialCwd: ws1,
+    rootDir: ROOT_DIR,
+    packageVersion: PKG_VERSION,
+    pickFolder: () => ({ ok: true, cancelled: false, path: ws2 }),
+    getExpectedPort: () => 4310
+  });
+  const reqHttp = async (method, reqPath, bodyObj = null, extraHeaders = {}) => {
+    const payload = bodyObj ? JSON.stringify(bodyObj) : null;
+    const req = Readable.from(payload ? [Buffer.from(payload, "utf8")] : []);
+    req.method = method;
+    req.url = reqPath;
+    req.headers = {
+      ...(payload ? { "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)) } : {}),
+      ...extraHeaders
+    };
+
+    const chunks = [];
+    let statusCode = 200;
+    const res = {
+      writeHead(code) {
+        statusCode = code;
+      },
+      end(chunk) {
+        if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), "utf8"));
+      }
+    };
+    await handler(req, res);
+    return { status: statusCode, text: Buffer.concat(chunks).toString("utf8") };
+  };
+
+  // 1. HTML studio page (includes URL state persistence, relative link routing, and valid inline JS syntax)
+  const vm = require("vm");
+  const home = await reqHttp("GET", "/");
+  assert.equal(home.status, 200);
+  assert.match(home.text, /sa-spec Studio/);
+  assert.match(home.text, /選擇資料夾/);
+  assert.match(home.text, /syncUrlState/);
+  assert.match(home.text, /resolveTabFromPath/);
+  assert.match(home.text, /linkifyReqIds/);
+  const scriptMatch = home.text.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, "Studio HTML must contain <script>");
+  assert.doesNotThrow(() => new vm.Script(scriptMatch[1]), "Studio inline <script> must be valid JS");
+  assert.match(home.text, /id="topProgress"/);
+  assert.match(home.text, /renderLoadingState/);
+  assert.match(home.text, /reqCache/);
+  assert.match(home.text, /id="backToTopBtn"/);
+  assert.match(home.text, /enhanceMasterSchemaNavigation/);
+  assert.match(home.text, /appendPageFooter/);
+
+  // 1b. Native folder picker API
+  const picked = JSON.parse((await reqHttp("POST", "/api/pick-folder")).text);
+  assert.equal(picked.ok, true);
+  assert.equal(picked.path, ws2);
+
+  // 2. Origin CSRF guard (external origin AND wrong localhost port)
+  const evil = await reqHttp("POST", "/api/action", { ws: ws1, action: "check" }, { origin: "https://evil.example", host: "127.0.0.1:4310" });
+  assert.equal(evil.status, 403);
+  const wrongPort = await reqHttp("POST", "/api/action", { ws: ws1, action: "check" }, { origin: "http://localhost:3000", host: "127.0.0.1:4310" });
+  assert.equal(wrongPort.status, 403);
+  const badHost = await reqHttp("GET", "/api/workspaces", null, { host: "evil.example:4310" });
+  assert.equal(badHost.status, 403);
+
+  // 3. Workspaces list, add valid, reject non-spec, delete
+  const wsList1 = JSON.parse((await reqHttp("GET", "/api/workspaces")).text);
+  assert.equal(wsList1.workspaces.length, 1);
+
+  const badAdd = await reqHttp("POST", "/api/workspaces", { path: nonSpecDir });
+  assert.equal(badAdd.status, 400);
+
+  const goodAdd = await reqHttp("POST", "/api/workspaces", { path: ws2 });
+  assert.equal(goodAdd.status, 200);
+  assert.equal(JSON.parse(goodAdd.text).workspaces.length, 2);
+
+  // 4. Project overview + req detail + path traversal guard + risk map
+  const proj = JSON.parse((await reqHttp("GET", `/api/project?ws=${encodeURIComponent(ws1)}`)).text);
+  assert.equal(proj.requirements.length, 1);
+  assert.equal(proj.requirements[0].dir, "REQ-001-cart");
+
+  fs.writeFileSync(
+    path.join(ws1, "project", "REQ-001-cart", "openapi.yaml"),
+    [
+      "openapi: 3.0.3",
+      "info:",
+      '  title: "Cart API"',
+      "  version: 1.0.0",
+      "paths:",
+      "    /api/v1/cart/items:",
+      "        post:",
+      "            summary: |",
+      "              加入購物車",
+      "            responses:",
+      "                '200':",
+      "                    description: \"Color #FF0000 OK\"",
+      "components:",
+      "    schemas:",
+      "        CartItem:",
+      "            type: object",
+      "            required: [sku]",
+      "            properties:",
+      '                sku: { type: string, enum: [A, B], description: "商品料號 #1", example: "SKU-100" }'
+    ].join("\n"),
+    "utf8"
+  );
+
+  const reqDetail = JSON.parse(
+    (await reqHttp("GET", `/api/req?ws=${encodeURIComponent(ws1)}&dir=REQ-001-cart&deprecated=0`)).text
+  );
+  assert.equal(reqDetail.id, "REQ-001");
+  assert.equal(reqDetail.files.srs.exists, true);
+  assert.match(reqDetail.files.srs.html, /REQ-001/);
+  assert.equal(reqDetail.files.openapi.details.info.title, "Cart API");
+  assert.equal(reqDetail.files.openapi.details.endpoints[0].summary, "加入購物車");
+  assert.equal(reqDetail.files.openapi.details.endpoints[0].responses[0].code, "200");
+  assert.equal(reqDetail.files.openapi.details.endpoints[0].responses[0].description, "Color #FF0000 OK");
+  assert.equal(reqDetail.files.openapi.details.schemas[0].properties[0].name, "sku");
+  assert.equal(reqDetail.files.openapi.details.schemas[0].properties[0].required, true);
+  assert.equal(reqDetail.files.openapi.details.schemas[0].properties[0].description, "商品料號 #1");
+
+  const unregisteredProj = await reqHttp("GET", `/api/project?ws=${encodeURIComponent(nonSpecDir)}`);
+  assert.equal(unregisteredProj.status, 400);
+  const badPdfTarget = await reqHttp("POST", "/api/action", { ws: ws1, action: "pdf", target: "../bad" });
+  assert.equal(badPdfTarget.status, 400);
+  const badAction = await reqHttp("POST", "/api/action", { ws: ws1, action: "unknown" });
+  assert.equal(badAction.status, 400);
+
+  // Symlink escape guard inside REQ dir
+  const outsideSecret = path.join(regDir, "secret.md");
+  fs.writeFileSync(outsideSecret, "# SECRET", "utf8");
+  const leakPath = path.join(ws1, "project", "REQ-001-cart", "uml", "leak.puml");
+  fs.symlinkSync(outsideSecret, leakPath);
+  const reqAfterSym = JSON.parse(
+    (await reqHttp("GET", `/api/req?ws=${encodeURIComponent(ws1)}&dir=REQ-001-cart&deprecated=0`)).text
+  );
+  assert.equal(reqAfterSym.files.uml.some((u) => u.name === "leak.puml"), false);
+  fs.rmSync(leakPath, { force: true });
+
+  const traversal = await reqHttp("GET", `/api/req?ws=${encodeURIComponent(ws1)}&dir=../secret`);
+  assert.equal(traversal.status, 404);
+
+  const riskHtml = await reqHttp("GET", `/api/risk-map-html?ws=${encodeURIComponent(ws1)}`);
+  assert.equal(riskHtml.status, 200);
+  assert.match(riskHtml.text, /<html/i);
+
+  // 5. Deterministic action: check --strict & reindex
+  const chk = JSON.parse((await reqHttp("POST", "/api/action", { ws: ws1, action: "check" })).text);
+  assert.equal(chk.ok, true);
+  assert.equal(chk.json.ok, true);
+
+  const reidx = JSON.parse((await reqHttp("POST", "/api/action", { ws: ws1, action: "reindex" })).text);
+  assert.equal(reidx.ok, true);
+  const refsAfterReindex = fs.readFileSync(path.join(ws1, "project", "refs.md"), "utf8");
+  assert.match(refsAfterReindex, /\[REQ-001-cart\]\(\.\/REQ-001-cart\/srs\.md\)|\[REQ-001\]\(\.\/REQ-001-cart\/openapi\.yaml\)/);
+
+  // 6. Remove ws2, then verify `sa-spec upgrade` auto-registers it again
+  const delRes = await reqHttp("DELETE", "/api/workspaces", { path: ws2 });
+  assert.equal(delRes.status, 200);
+  assert.equal(JSON.parse(delRes.text).workspaces.length, 1);
+
+  const upgWs2 = runCli(ws2, ["upgrade"], { SA_SPEC_NO_UI_REGISTER: "0" });
+  assert.equal(upgWs2.status, 0, upgWs2.stderr);
+  assert.match(upgWs2.stdout, /sa-spec ui/);
+  const wsListAfterUpg = JSON.parse((await reqHttp("GET", "/api/workspaces")).text);
+  assert.ok(wsListAfterUpg.workspaces.some((w) => w.path === fs.realpathSync(ws2) || w.path === ws2));
+});
+
+test("#50 static Pages export (ui --export) and commit-time pagesDeploy preference memory", (t) => {
+  const vm = require("vm");
+  const ws = makeTempDir("sa-spec-pages-");
+  t.after(() => fs.rmSync(ws, { recursive: true, force: true }));
+  assert.equal(runCli(ws, ["init", "--lang", "zh-TW"]).status, 0);
+  const newRes = runCli(ws, ["new", "--name", "login", "--no-ui"]);
+  assert.equal(newRes.status, 0, newRes.stderr);
+
+  // Initially pagesDeploy is unset and commit instructions mention asking before finalize
+  const instBefore = runCli(ws, ["instructions", "commit", "--json"]);
+  assert.equal(instBefore.status, 0, instBefore.stderr);
+  const parsedBefore = JSON.parse(instBefore.stdout);
+  assert.equal(parsedBefore.context.systemSpec.pagesDeploy, "unset");
+  assert.ok(parsedBefore.steps.some((s) => s.includes("pagesDeploy")));
+
+  // Export static Pages bundle
+  const exportRes = runCli(ws, ["ui", "--export", "public-site"]);
+  assert.equal(exportRes.status, 0, exportRes.stderr);
+  const outDir = path.join(ws, "public-site");
+  assert.ok(fs.existsSync(path.join(outDir, "index.html")));
+  assert.ok(fs.existsSync(path.join(outDir, "risk-map.html")));
+  assert.ok(fs.existsSync(path.join(outDir, "data", "project.json")));
+  assert.ok(fs.existsSync(path.join(outDir, "data", "reqs", "login.json")));
+  const staticHtml = fs.readFileSync(path.join(outDir, "index.html"), "utf8");
+  assert.match(staticHtml, /const STATIC_MODE = true;/);
+  const scriptMatch = staticHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch);
+  assert.doesNotThrow(() => new vm.Script(scriptMatch[1]));
+
+  // Export static Pages bundle with default dir (`sa-spec ui --export --online-uml` or `sa-spec ui --export`)
+  const defaultExportRes = runCli(ws, ["ui", "--export"]);
+  assert.equal(defaultExportRes.status, 0, defaultExportRes.stderr);
+  assert.ok(fs.existsSync(path.join(ws, "dist", "index.html")));
+
+  // Invalid --pages fails fast before renaming draft directory
+  const badPagesRes = runCli(ws, ["finalize", "--name", "login", "--skip-check", "--pages", "invalid"]);
+  assert.notEqual(badPagesRes.status, 0);
+  assert.ok(fs.existsSync(path.join(ws, "project", "login")));
+
+  // Set GitHub Pages via finalize --pages github (with --skip-check since draft has TBD)
+  const finRes = runCli(ws, ["finalize", "--name", "login", "--skip-check", "--pages", "github"]);
+  assert.equal(finRes.status, 0, finRes.stderr);
+  assert.ok(fs.existsSync(path.join(ws, ".github", "workflows", "sa-spec-pages.yml")));
+  const wf = fs.readFileSync(path.join(ws, ".github", "workflows", "sa-spec-pages.yml"), "utf8");
+  assert.match(wf, /sa-spec ui --export _site/);
+  const sysSpec = fs.readFileSync(path.join(ws, "project", "system-spec.md"), "utf8");
+  assert.match(sysSpec, /Pages 自動部署：github/);
+
+  // Subsequent instructions commit remembers pagesDeploy === "github"
+  const instAfter = runCli(ws, ["instructions", "commit", "--json"]);
+  assert.equal(instAfter.status, 0, instAfter.stderr);
+  assert.equal(JSON.parse(instAfter.stdout).context.systemSpec.pagesDeploy, "github");
+
+  // Existing .gitlab-ci.yml must not be overwritten by `sa-spec pages --provider gitlab`
+  const customGitlabCi = "# custom CI\nstages: [test]\n";
+  fs.writeFileSync(path.join(ws, ".gitlab-ci.yml"), customGitlabCi, "utf8");
+  const gitlabRes = runCli(ws, ["pages", "--provider", "gitlab"]);
+  assert.equal(gitlabRes.status, 0, gitlabRes.stderr);
+  assert.equal(fs.readFileSync(path.join(ws, ".gitlab-ci.yml"), "utf8"), customGitlabCi);
+
+  // Updating preference to none via `sa-spec pages --provider none`
+  const noneRes = runCli(ws, ["pages", "--provider", "none"]);
+  assert.equal(noneRes.status, 0, noneRes.stderr);
+  const instNone = JSON.parse(runCli(ws, ["instructions", "commit", "--json"]).stdout);
+  assert.equal(instNone.context.systemSpec.pagesDeploy, "none");
 });

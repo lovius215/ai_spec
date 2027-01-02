@@ -15,7 +15,9 @@ const {
   detectProjectLanguage,
   extractStatusFromContent,
   extractMergeStrategy,
+  extractPagesDeploy,
   stampSpecVersionInContent,
+  stampPagesDeployInContent,
   escapeIndexCell,
   splitIndexCells,
   parseIndexRows,
@@ -71,6 +73,7 @@ const {
   buildInteractiveRiskMapHtml
 } = require("./map");
 const { runInstructions, runRules, runTemplatesList, getOption, getPositionalArgs } = require("./instructions");
+const { runUi, registerWorkspace } = require("./ui");
 
 const cwd = process.cwd();
 const rootDir = path.resolve(__dirname, "..");
@@ -152,6 +155,12 @@ function main() {
       case "map":
         runMap(args.slice(1));
         return;
+      case "ui":
+        runUi(args.slice(1), { cwd, rootDir, packageVersion: getPackageVersion(), fail });
+        return;
+      case "pages":
+        runPagesCommand(args.slice(1));
+        return;
       case "version":
       case "--version":
       case "-v":
@@ -225,6 +234,9 @@ function initProject(args = []) {
 
   if (installHooks) {
     results.push(installPreCommitHook(cwd, { force: args.includes("--force") }));
+  }
+  if (!isSourceRepo()) {
+    registerWorkspace(cwd);
   }
 
   printResultList("init", results);
@@ -868,6 +880,13 @@ function finalizeReq(args) {
   const slug = resolveSlugOrFail(rawName, explicitSlug);
   if (!slug) return;
 
+  const rawPagesArg = getOption(args, "--pages");
+  const normalizedPagesProvider = rawPagesArg !== null ? String(rawPagesArg).trim().toLowerCase() : null;
+  if (normalizedPagesProvider !== null && !["github", "gitlab", "bitbucket", "none"].includes(normalizedPagesProvider)) {
+    fail(`不支援的 --pages 值: "${rawPagesArg}"（僅支援 github、gitlab、bitbucket、none）`);
+    return;
+  }
+
   const projectDir = path.join(cwd, "project");
   if (!isExistingDir(projectDir)) {
     fail("project/ 目錄不存在。");
@@ -1071,8 +1090,11 @@ function finalizeReq(args) {
 
   const finalRel = path.posix.join("project", finalDirName);
   const oldRel = sourceDir !== finalDir ? path.posix.join("project", oldDirName) : null;
+  const extraFinalizePaths = normalizedPagesProvider !== null
+    ? applyPagesDeployConfig(normalizedPagesProvider, mainBranch || "main")
+    : [];
   const stageFinalizePaths = () => {
-    const pathsToAdd = [finalRel, "project/index.md"];
+    const pathsToAdd = [finalRel, "project/index.md", ...extraFinalizePaths];
     if (isExistingFile(path.join(cwd, "project", "refs.md"))) {
       pathsToAdd.push("project/refs.md");
     }
@@ -1989,6 +2011,16 @@ function upgradeProject(args = []) {
   }
 
   printResultList(dryRun ? "upgrade (dry-run)" : "upgrade", results);
+  if (!isSourceRepo() && !dryRun) {
+    const reg = registerWorkspace(cwd);
+    if (reg.status === "added") {
+      console.log("提示: 本專案已自動註冊至 sa-spec ui 工作區清單，可執行 sa-spec ui 開啟本機 Web 規格工作台。");
+    } else if (reg.status === "exists") {
+      console.log("提示: 可執行 sa-spec ui 開啟本機 Web 規格工作台（本專案已在工作區清單中）。");
+    } else if (reg.status === "error") {
+      console.log("提示: 無法寫入 ~/.sa-spec/workspaces.json，可在執行 sa-spec ui 時手動加入本專案目錄。");
+    }
+  }
 }
 
 function updateFileWithContent(targetRelativePath, nextContent, dryRun = false) {
@@ -3075,6 +3107,148 @@ function restoreReq(args = []) {
   }
 }
 
+function buildPagesWorkflowContent(provider, mainBranchName = "main") {
+  const branch = mainBranchName || "main";
+  if (provider === "github") {
+    return [
+      "name: Deploy sa-spec Pages",
+      "",
+      "on:",
+      "  push:",
+      `    branches: ["${branch}"]`,
+      "  workflow_dispatch:",
+      "",
+      "permissions:",
+      "  contents: read",
+      "  pages: write",
+      "  id-token: write",
+      "",
+      "concurrency:",
+      '  group: "pages"',
+      "  cancel-in-progress: false",
+      "",
+      "jobs:",
+      "  build:",
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      "      - uses: actions/checkout@v4",
+      "      - uses: actions/setup-node@v4",
+      "        with:",
+      "          node-version: 20",
+      "      - name: Export static sa-spec Studio",
+      "        run: npx --yes @loviusc/sa-spec ui --export _site",
+      "      - uses: actions/configure-pages@v5",
+      "      - uses: actions/upload-pages-artifact@v3",
+      "        with:",
+      "          path: _site",
+      "  deploy:",
+      "    environment:",
+      "      name: github-pages",
+      "      url: ${{ steps.deployment.outputs.page_url }}",
+      "    runs-on: ubuntu-latest",
+      "    needs: build",
+      "    steps:",
+      "      - name: Deploy to GitHub Pages",
+      "        id: deployment",
+      "        uses: actions/deploy-pages@v4",
+      ""
+    ].join("\n");
+  }
+  if (provider === "gitlab") {
+    return [
+      "pages:",
+      "  image: node:20-alpine",
+      "  script:",
+      "    - npx --yes @loviusc/sa-spec ui --export public",
+      "  artifacts:",
+      "    paths:",
+      "      - public",
+      "  rules:",
+      `    - if: $CI_COMMIT_BRANCH == "${branch}"`,
+      ""
+    ].join("\n");
+  }
+  if (provider === "bitbucket") {
+    return [
+      "pipelines:",
+      "  branches:",
+      `    ${branch}:`,
+      "      - step:",
+      "          name: Build sa-spec Pages",
+      "          image: node:20-alpine",
+      "          script:",
+      "            - npx --yes @loviusc/sa-spec ui --export dist",
+      "          artifacts:",
+      "            - dist/**",
+      ""
+    ].join("\n");
+  }
+  return "";
+}
+
+function applyPagesDeployConfig(provider, mainBranchName = "main") {
+  const touched = [];
+  const systemSpecAbs = path.join(cwd, "project", "system-spec.md");
+  if (isExistingFile(systemSpecAbs)) {
+    const langCode = detectProjectLanguage(cwd).code;
+    const prev = fs.readFileSync(systemSpecAbs, "utf8");
+    const next = stampPagesDeployInContent(prev, provider, langCode);
+    if (next !== prev) {
+      fs.writeFileSync(systemSpecAbs, next, "utf8");
+      touched.push("project/system-spec.md");
+    }
+  }
+  if (provider === "github") {
+    const rel = path.posix.join(".github", "workflows", "sa-spec-pages.yml");
+    const abs = path.join(cwd, ".github", "workflows", "sa-spec-pages.yml");
+    if (!fs.existsSync(abs)) {
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, buildPagesWorkflowContent("github", mainBranchName), "utf8");
+      touched.push(rel);
+      console.log(`已建立 GitHub Pages 自動部署工作流: ${rel}`);
+    }
+  } else if (provider === "gitlab") {
+    const abs = path.join(cwd, ".gitlab-ci.yml");
+    if (!fs.existsSync(abs)) {
+      fs.writeFileSync(abs, buildPagesWorkflowContent("gitlab", mainBranchName), "utf8");
+      touched.push(".gitlab-ci.yml");
+      console.log("已建立 GitLab Pages CI 設定: .gitlab-ci.yml");
+    } else {
+      console.log("提示: .gitlab-ci.yml 已存在，未覆寫；請自行加入 pages job（npx --yes @loviusc/sa-spec ui --export public）。");
+    }
+  } else if (provider === "bitbucket") {
+    const abs = path.join(cwd, "bitbucket-pipelines.yml");
+    if (!fs.existsSync(abs)) {
+      fs.writeFileSync(abs, buildPagesWorkflowContent("bitbucket", mainBranchName), "utf8");
+      touched.push("bitbucket-pipelines.yml");
+      console.log("已建立 Bitbucket Pipelines 設定: bitbucket-pipelines.yml");
+    } else {
+      console.log("提示: bitbucket-pipelines.yml 已存在，未覆寫；請自行加入 npx --yes @loviusc/sa-spec ui --export dist 步驟。");
+    }
+  }
+  return touched;
+}
+
+function runPagesCommand(args = []) {
+  const provider = String(getOption(args, "--provider") || "").trim().toLowerCase();
+  if (!provider) {
+    const systemSpecAbs = path.join(cwd, "project", "system-spec.md");
+    const current = isExistingFile(systemSpecAbs)
+      ? extractPagesDeploy(fs.readFileSync(systemSpecAbs, "utf8"))
+      : "unset";
+    console.log(`目前 Pages 自動部署設定: ${current}`);
+    console.log("用法: sa-spec pages --provider <github|gitlab|bitbucket|none>");
+    return;
+  }
+  if (!["github", "gitlab", "bitbucket", "none"].includes(provider)) {
+    fail(`不支援的 provider: "${provider}"（僅支援 github、gitlab、bitbucket、none）`);
+    return;
+  }
+  const mainBranch = isGitWorkingTree(cwd) ? (detectMainBranch(cwd) || "main") : "main";
+  const touched = applyPagesDeployConfig(provider, mainBranch);
+  console.log(`已記錄 Pages 自動部署設定為: ${provider}${touched.length ? `（更新檔案: ${touched.join(", ")}）` : ""}`);
+}
+
 function showHelp() {
   console.log(`sa-spec
 
@@ -3082,7 +3256,7 @@ Usage:
   sa-spec init [--full] [--hooks] [--lang zh-TW|en|zh-CN|ja|ko]
   sa-spec new [--id REQ-001] --name login [--slug login] [--branch] [--no-ui]
   sa-spec revise --id REQ-001 [--no-branch]
-  sa-spec finalize --name <login|REQ-001> [--slug login] [--auto-merge | --pr | --no-merge] [--keep-branch] [--skip-check]
+  sa-spec finalize --name <login|REQ-001> [--slug login] [--auto-merge | --pr | --no-merge] [--keep-branch] [--skip-check] [--pages github|gitlab|bitbucket|none]
   sa-spec deprecate --id REQ-001 [--reason "..."] [--superseded-by REQ-002] [--force] [--auto-merge | --pr | --no-merge] [--keep-branch]
   sa-spec restore --id REQ-001 [--reason "..."] [--auto-merge | --pr | --no-merge] [--keep-branch]
   sa-spec instructions [init|propose|analyze|commit|deprecate|restore|pdf|map] [--with-rules] [--json]
@@ -3093,6 +3267,8 @@ Usage:
   sa-spec pdf --all [--split] [--html] [--browser <path>] [--online-uml | --no-uml-render]
   sa-spec impact [--json]
   sa-spec map [--focus <REQ-001|table|api>] [--puml] [--html] [--output <path>] [--json]
+  sa-spec ui [--port 4310] [--no-open] [--export [dir]] [--online-uml]
+  sa-spec pages [--provider github|gitlab|bitbucket|none]
   sa-spec hooks [install|remove|status] [--force]
   sa-spec reindex
   sa-spec check [--strict] [--json] [--allow-multi-req]

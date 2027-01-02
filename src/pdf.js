@@ -1057,6 +1057,8 @@ function buildMergedRequirementMarkdown(reqDir, options = {}) {
 
 module.exports = {
   buildHtmlDocument,
+  markdownToHtmlBody,
+  escapeHtml,
   convertMarkdownFileToPdf,
   buildMergedRequirementMarkdown,
   renderHtmlToPdf,

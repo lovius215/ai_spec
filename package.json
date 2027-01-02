@@ -1,6 +1,6 @@
 {
   "name": "@loviusc/sa-spec",
-  "version": "0.2.18",
+  "version": "1.0.0",
   "description": "Personal system analysis documentation workspace CLI",
   "publishConfig": {
     "access": "public",
@@ -37,8 +37,9 @@
     "examples/"
   ],
   "scripts": {
-    "check": "node --check src/cli.js && node --check src/pdf.js && node --check src/i18n.js && node --check src/git.js && node --check src/validator.js && node --check src/map.js && node --check src/instructions.js && node --check bin/sa-spec.js",
-    "test": "node --test test/*.test.js"
+    "check": "node --check src/cli.js && node --check src/pdf.js && node --check src/i18n.js && node --check src/git.js && node --check src/validator.js && node --check src/map.js && node --check src/instructions.js && node --check src/ui.js && node --check bin/sa-spec.js",
+    "test": "node --test test/*.test.js",
+    "ui": "node bin/sa-spec.js ui"
   },
   "keywords": [
     "system-analysis",

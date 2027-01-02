@@ -25,6 +25,7 @@ const LANG_COPY = {
     langLabel: "主要語言",
     specVersionLabel: "規範版本",
     mergeStrategyLabel: "合併策略",
+    pagesDeployLabel: "Pages 自動部署",
     systemSections: ["這個系統要解決什麼", "使用者", "主要需求", "待確認"],
     srsTitlePrefix: "SRS",
     srsLabels: {
@@ -107,6 +108,7 @@ const LANG_COPY = {
     langLabel: "Language",
     specVersionLabel: "Spec Version",
     mergeStrategyLabel: "Merge Strategy",
+    pagesDeployLabel: "Pages Auto-Deploy",
     systemSections: ["Problem Statement", "Users & Roles", "Core Capabilities", "Open Questions"],
     srsTitlePrefix: "SRS",
     srsLabels: {
@@ -189,6 +191,7 @@ const LANG_COPY = {
     langLabel: "主要语言",
     specVersionLabel: "规范版本",
     mergeStrategyLabel: "合并策略",
+    pagesDeployLabel: "Pages 自动部署",
     systemSections: ["系统要解决的问题", "用户角色", "核心需求", "待确认事项"],
     srsTitlePrefix: "SRS",
     srsLabels: {
@@ -271,6 +274,7 @@ const LANG_COPY = {
     langLabel: "主要言語",
     specVersionLabel: "仕様バージョン",
     mergeStrategyLabel: "マージ戦略",
+    pagesDeployLabel: "Pages 自動デプロイ",
     systemSections: ["解決する課題", "利用者・ロール", "主要機能", "未確認事項"],
     srsTitlePrefix: "SRS",
     srsLabels: {
@@ -353,6 +357,7 @@ const LANG_COPY = {
     langLabel: "주요 언어",
     specVersionLabel: "사양 버전",
     mergeStrategyLabel: "병합 전략",
+    pagesDeployLabel: "Pages 자동 배포",
     systemSections: ["해결하려는 문제", "사용자 및 역할", "핵심 요구사항", "미확인 사항"],
     srsTitlePrefix: "SRS",
     srsLabels: {
@@ -503,6 +508,45 @@ function extractMergeStrategy(content) {
     return "auto-merge";
   }
   return "auto-merge";
+}
+
+function extractPagesDeploy(content) {
+  if (!content) return "unset";
+  const match = content.match(
+    /^[-*]\s*\*{0,2}(?:Pages\s*自動部署|Pages\s*自动部署|Pages\s*自動デプロイ|Pages\s*자동\s*배포|Pages\s*Auto-Deploy)\*{0,2}[：:]\*{0,2}\s*(.+)$/im
+  );
+  if (!match) return "unset";
+  const val = match[1].trim().replace(/^[`*]+|[`*]+$/g, "").trim().toLowerCase();
+  if (/\bgithub\b/i.test(val)) return "github";
+  if (/\bgitlab\b/i.test(val)) return "gitlab";
+  if (/\bbitbucket\b/i.test(val)) return "bitbucket";
+  if (/\b(?:none|false|off|no|disabled)\b|不啟用|不启用|停用|無効|사용\s*안\s*함/i.test(val)) return "none";
+  return "unset";
+}
+
+function stampPagesDeployInContent(content, provider, langCode = "zh-TW") {
+  const t = getLangStrings(langCode);
+  const line = `- ${t.pagesDeployLabel}：${provider}`;
+  const lineRegex =
+    /^([-*]\s*\*{0,2}(?:Pages\s*自動部署|Pages\s*自动部署|Pages\s*自動デプロイ|Pages\s*자동\s*배포|Pages\s*Auto-Deploy)\*{0,2}[：:]\*{0,2}\s*).*$/im;
+  if (lineRegex.test(content)) {
+    return content.replace(lineRegex, (_, prefix) => `${prefix}${provider}`);
+  }
+  const mergeLineRegex =
+    /^[-*]\s*\*{0,2}(?:合併策略|合并策略|マージ戦略|병합 전략|Merge Strategy)\*{0,2}[：:].*$/im;
+  if (mergeLineRegex.test(content)) {
+    return content.replace(mergeLineRegex, (m) => `${m}\n${line}`);
+  }
+  const versionLineRegex =
+    /^[-*]\s*\*{0,2}(?:規範版本|规范版本|仕様バージョン|사양 버전|Spec Version)\*{0,2}[：:].*$/im;
+  if (versionLineRegex.test(content)) {
+    return content.replace(versionLineRegex, (m) => `${m}\n${line}`);
+  }
+  const headingRegex = /^#\s+.+$/m;
+  if (headingRegex.test(content)) {
+    return content.replace(headingRegex, (m) => `${m}\n\n${line}`);
+  }
+  return `${line}\n${content}`;
 }
 
 function stampSpecVersionInContent(content, version, langCode = "zh-TW") {
@@ -1388,6 +1432,15 @@ function buildRefsMarkdown(langCode, riskMap = { requirements: [] }) {
   const reqs = Array.isArray(riskMap.requirements) ? riskMap.requirements : [];
 
   // 1. Table -> Requirements + FKs referencing this table
+  const reqLink = (r, targetFile = "srs.md") => {
+    const label = r.isDraft ? `${r.dir} (draft)` : r.id;
+    return `[${escapeIndexCell(label)}](./${encodeURI(r.dir)}/${targetFile})`;
+  };
+  const reqByKey = new Map();
+  for (const r of reqs) {
+    if (r.id) reqByKey.set(r.id.toUpperCase(), r);
+    if (r.dir) reqByKey.set(r.dir.toUpperCase(), r);
+  }
   const tableCanonical = new Map();
   const tableToReqs = new Map();
   const tableToFkFrom = new Map();
@@ -1396,13 +1449,13 @@ function buildRefsMarkdown(langCode, riskMap = { requirements: [] }) {
       const k = tbl.toLowerCase();
       if (!tableCanonical.has(k)) tableCanonical.set(k, tbl);
       if (!tableToReqs.has(k)) tableToReqs.set(k, new Set());
-      tableToReqs.get(k).add(r.isDraft ? `${r.dir} (draft)` : r.id);
+      tableToReqs.get(k).add(reqLink(r, "db-schema.md"));
     }
     for (const fk of r.foreignKeys || []) {
       const k = fk.toLowerCase();
       if (!tableCanonical.has(k)) tableCanonical.set(k, fk);
       if (!tableToFkFrom.has(k)) tableToFkFrom.set(k, new Set());
-      tableToFkFrom.get(k).add(r.isDraft ? r.dir : r.id);
+      tableToFkFrom.get(k).add(reqLink(r, "db-schema.md"));
     }
   }
   const tableRows = Array.from(tableCanonical.keys())
@@ -1441,7 +1494,7 @@ function buildRefsMarkdown(langCode, riskMap = { requirements: [] }) {
       const canonicalApi = normalizeRefApiEndpoint(api);
       if (!canonicalApi) continue;
       if (!apiToReqs.has(canonicalApi)) apiToReqs.set(canonicalApi, new Set());
-      apiToReqs.get(canonicalApi).add(r.isDraft ? `${r.dir} (draft)` : r.id);
+      apiToReqs.get(canonicalApi).add(reqLink(r, "openapi.yaml"));
     }
   }
   const apiRows = Array.from(apiToReqs.keys())
@@ -1449,15 +1502,20 @@ function buildRefsMarkdown(langCode, riskMap = { requirements: [] }) {
     .map((api) => [`\`${api}\``, Array.from(apiToReqs.get(api)).sort().join(", ")]);
 
   // 3. Requirement -> Tables / APIs / 1-hop
+  const formatNeighborLink = (rawNeighbor) => {
+    const key = String(rawNeighbor || "").trim().toUpperCase();
+    const matched = reqByKey.get(key);
+    return matched ? `[${escapeIndexCell(rawNeighbor)}](./${encodeURI(matched.dir)}/srs.md)` : rawNeighbor;
+  };
   const reqRows = [...reqs]
     .sort((a, b) => a.dir.localeCompare(b.dir))
     .map((r) => [
       r.isDraft ? r.dir : r.id,
-      r.title || r.dir,
+      `[${escapeIndexCell(r.title || r.dir)}](./${encodeURI(r.dir)}/srs.md)`,
       r.status || "-",
       (r.tables || []).map((t) => `\`${t}\``).join(", ") || "-",
       (r.apis || []).map((a) => `\`${a}\``).join(", ") || "-",
-      (r.directNeighbors || []).join(", ") || "-"
+      (r.directNeighbors || []).map(formatNeighborLink).join(", ") || "-"
     ]);
 
   return [
@@ -1537,7 +1595,7 @@ function buildDeprecatedRefsMarkdown(langCode, deprecatedItems = []) {
   const sorted = [...deprecatedItems].sort((a, b) => (a.num || 0) - (b.num || 0));
   const reqRows = sorted.map((it) => [
     it.id,
-    it.title || it.dir,
+    `[${escapeIndexCell(it.title || it.dir)}](./${encodeURI(it.dir)}/srs.md)`,
     it.date || "-",
     it.reason || "-",
     it.supersededBy || "-",
@@ -1698,7 +1756,9 @@ module.exports = {
   extractStatusFromContent,
   extractSpecVersion,
   extractMergeStrategy,
+  extractPagesDeploy,
   stampSpecVersionInContent,
+  stampPagesDeployInContent,
   escapeIndexCell,
   splitIndexCells,
   parseIndexRows,

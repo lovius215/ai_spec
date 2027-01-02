@@ -314,6 +314,8 @@ sa-spec check
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 將指定 `.md` 或需求目錄匯出為 PDF（或加 `--html` 輸出不依賴瀏覽器的獨立 HTML；優先使用本機 `plantuml` 轉繪 SVG，預設不外傳公開伺服器）。 |
 | `sa-spec impact [--json]` | 掃描 `project/` 產出跨需求 API / DB 輕量影響矩陣並偵測潛在重疊碰撞（亦自動注入 `sa-spec instructions analyze`）。 |
 | `sa-spec map [--focus <REQ-001\|table\|api>] [--puml] [--html] [--output <path>] [--json]` | 產出全專案**關聯與風險心智圖**（含 1-hop 直接影響、2-hop 連鎖爆炸半徑、紅／黃／綠可解釋風險評級，支援 PlantUML `@startmindmap` 與離線互動 HTML 圖譜；`new`、`revise`、`instructions analyze` 會自動觸發預檢）。 |
+| `sa-spec ui [--port 4310] [--no-open] [--export [dir]] [--online-uml]` | 啟動本機 **Web 規格工作台**（或透過根目錄 `ui.sh` / `ui.bat` 一鍵啟動，自動檢查 Node.js 18+）：支援切換本機多專案、瀏覽 SRS／UML／OpenAPI／DB Schema／Risk Map、`REQ-xxx` 與 `refs.md` 快速跳轉、`master-schema` 資料表快速定位與 `TOP` 按鈕；加 `--export [dir]` 可匯出純靜態網站部署至 GitHub / GitLab / Bitbucket Pages。 |
+| `sa-spec pages [--provider github\|gitlab\|bitbucket\|none]` | 查詢或設定靜態 **Pages 自動部署**偏好（寫入 `project/system-spec.md` 並於未存在 CI 設定時建立 GitHub Actions / GitLab CI / Bitbucket Pipelines 工作流）；初次 `scc`（`spec:commit`）前 AI 會詢問一次並記住選擇，後續不再重複詢問（亦可搭 `finalize --pages` 設定）。 |
 | `sa-spec reindex` | 掃描 `project/REQ-*` 目錄，依專案鎖定語言與序號重新生成 `project/index.md`（自動從 `srs.md` 擷取標題與 `## 摘要`）。 |
 | `sa-spec check [--strict] [--json] [--allow-multi-req]` | 檢查核心檔案、規範版本鎖定、重複序號、跨文件契約一致性、OpenAPI/PlantUML 語法與**已審核需求佔位內容完整度**（加 `--json` 輸出結構化規則碼與修復建議；加 `--strict` 時版本不一致、舊版 `skills/`/`rules/` 或未授權多 `REQ-*` 修改皆回傳 exit code `1`）。 |
 | `sa-spec hooks [install\|remove\|status] [--force]` | 安裝、移除或查詢 Git `pre-commit` hook（於每次 `git commit` 前自動執行 `sa-spec check --strict`，並保護既有自訂 hook）。 |
@@ -325,6 +327,29 @@ sa-spec check
 > **CLI 確定性保證 vs. AI 規範約束**：
 > - **CLI 程式保證（確定性）**：檔案結構、序號唯一與遠端防撞、`index.md` 同步、OpenAPI 3.0.3 / YAML / PlantUML 語法預檢、跨文件 UI/狀態/API 契約比對、已審核需求佔位文字阻擋、多需求範圍鎖定，以及 `pre-commit` hook 攔截。
 > - **AI 規範約束（指引層）**：業務語意衝突判斷（先依 `sa-spec impact` 與 `riskMap` 過濾相關需求再細讀）、不臆測未確認規則、執行前任務清單與流程/業務雙重檢查清單，以及**風險門檻 Subagent 審查**（`LOW` / `MEDIUM` 且關聯 < 3 直接自審；僅當 `HIGH` 風險或關聯需求 ≥ 3 個時才派 1 個唯讀 Subagent 針對相關 `REQ-*` 做反方挑錯，兼顧品質與 Token 成本）。
+
+## 本機 Web 規格工作台（`sa-spec ui`）與 Pages 部署
+
+不想只在編輯器裡開一堆 Markdown 與 `.puml`？可以直接用內建的本機 Web UI 瀏覽整份系統規格：
+
+### 啟動方式
+- **CLI 啟動**：在專案目錄執行 `sa-spec ui`（預設開啟 `http://127.0.0.1:4310`，支援 `--port <port>` 與 `--no-open`）。
+- **一鍵腳本啟動**：在專案根目錄直接執行 `./ui.sh`（macOS / Linux）或雙擊 `ui.bat`（Windows），會自動檢查 Node.js 18+ 是否安裝並啟動工作台。
+- **自動註冊專案**：執行 `sa-spec init` 或 `sa-spec upgrade` 時會自動將該專案加入工作區選單。
+
+### 主要使用功能
+- **多專案切換與加入**：頂部下拉選單可切換多個本機 `sa-spec` 專案，點選 `+ 加入專案目錄` 可用系統原生資料夾選擇器加入其他專案。
+- **快速跳轉與導覽**：
+  - 任何文件中的 `REQ-xxx` 編號皆可直接點擊跳轉至該需求的 **SRS** 畫面。
+  - `關聯對照表 (refs.md)` 內的 Table / API 關聯需求可直接點擊進入對應規格。
+  - `DB 快照 (master-schema)` 提供上方資料表標籤列與總覽表超連結，點選 Table 名稱立即捲動並高亮定位。
+  - 長頁面右下角（捲動後顯示）與頁尾皆提供 `↑ TOP` 按鈕一鍵回到頂部。
+- **需求分頁與視覺化**：左側搜尋列可依 `REQ-xxx` 或標題過濾，右側支援切換 `SRS 規格`、`UML`（自動轉繪 SVG）、`OpenAPI`（端點與 Schema 卡片）、`DB Schema`、`Handoff`、`History` 與互動式 `Risk Map`。
+- **一鍵操作**：右上角可直接執行 `Check --strict`、`Reindex`、`匯出 PDF` 與 `重新整理`（同工作階段切換已讀需求具快取與載入進度回饋）。
+
+### 靜態 Pages 自動部署（GitHub / GitLab / Bitbucket）
+- 初次透過 AI Chat 執行 `scc`（`spec:commit`）歸檔前，AI 會詢問一次是否啟用 Pages 自動部署，選擇後會記錄在 `project/system-spec.md`（之後不再重複詢問）並自動建立 CI 設定（如 `.github/workflows/sa-spec-pages.yml`）。
+- 之後每次合併回主分支，CI 會自動執行 `sa-spec ui --export` 產生純靜態唯讀網站並發布到 Pages（亦可手動執行 `sa-spec ui --export [dir]` 或 `sa-spec pages --provider <github|gitlab|bitbucket|none>`）。
 
 ## CLI 與 VS Code 用法
 

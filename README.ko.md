@@ -135,6 +135,8 @@ sa-spec --version
 | `sa-spec pdf <target> [--split] [--html] [--output out.pdf] [--browser <path>] [--online-uml \| --no-uml-render]` | 지정한 `.md` 또는 요구사항(`REQ-001`)을 PDF로 변환합니다(`--html`로 브라우저 없는 독립 HTML 출력 지원, 기본값은 로컬 `plantuml`만 사용). |
 | `sa-spec impact [--json]` | `project/`를 스캔해 요구사항 간 API / DB 영향 매트릭스와 중복 충돌 후보를 경량 출력합니다(`instructions analyze`에도 자동 포함). |
 | `sa-spec map [--focus <REQ-001\|table\|api>] [--puml] [--html] [--output <path>] [--json]` | 요구사항 간 **연관·리스크 마인드맵**을 생성합니다(1-hop 직접 영향, 2-hop 연쇄 폭발 반경, HIGH/MEDIUM/LOW 위험 등급, PlantUML `@startmindmap` 및 오프라인 대화형 HTML 지원; `new`/`revise`/`instructions analyze`에서 자동 점검). |
+| `sa-spec ui [--port 4310] [--no-open] [--export [dir]] [--online-uml]` | 로컬 **Web 사양 스튜디오**를 실행합니다(루트의 `ui.sh` / `ui.bat`로 Node.js 18+ 확인 후 실행 가능). 다중 워크스페이스 전환, SRS·UML·OpenAPI·DB Schema·Risk Map 조회, `REQ-xxx`·`refs.md` 하이퍼링크, `master-schema` 테이블 빠른 이동, `TOP` 버튼을 지원하며 `--export [dir]`로 GitHub / GitLab / Bitbucket Pages용 정적 사이트를 내보냅니다. |
+| `sa-spec pages [--provider github\|gitlab\|bitbucket\|none]` | **Pages 자동 배포** 설정(`project/system-spec.md`)을 조회·변경하고 CI 워크플로를 생성합니다. 첫 `scc`(`spec:commit`) 전에 한 번만 질문해 기억하며 이후에는 반복 질문하지 않습니다(`finalize --pages`로도 지정 가능). |
 | `sa-spec reindex` | `project/REQ-*`를 스캔하고 SRS 제목·요약을 추출해 `project/index.md`를 동적으로 재구축합니다. |
 | `sa-spec check [--strict] [--json] [--allow-multi-req]` | 필수 파일, 중복 번호, 문서 간 정합성, OpenAPI YAML 구조, 산출물 무결성을 검증합니다(`--json`으로 구조화된 수정 힌트 출력, `--strict`는 버전 불일치·구버전 `skills/`/`rules/`·다중 `REQ-*` 동시 수정도 실패 처리하며 `--allow-multi-req`로 허용 가능). |
 | `sa-spec hooks [install\|remove\|status] [--force]` | 커밋 전 `sa-spec check --strict`를 자동 실행하는 Git `pre-commit` hook을 설치·제거·조회합니다(기존 커스텀 hook 보호). |
@@ -144,6 +146,20 @@ sa-spec --version
 </details>
 
 > **CLI 결정적 보장 vs. AI 가이드라인**: CLI는 파일 구조, 번호 유일성, 인덱스 동기화, OpenAPI/YAML/PlantUML 구문 검사, 문서 간 정합성, 승인 완료 플레이스홀더 차단, 범위 잠금을 결정적으로 강제합니다. 비즈니스 의미 충돌 분석(`sa-spec impact` / `riskMap`으로 선별), 이중 체크리스트, 그리고 **리스크 임계값 Subagent 리뷰**(`LOW` / `MEDIUM` 리스크 및 연관 요구사항 3개 미만은 메인 대화에서 직접 점검, HIGH 또는 연관 요구사항 3개 이상일 때만 읽기 전용 Subagent 1개 투입)는 AI 워크플로 규범으로 작동합니다.
+
+---
+
+## 로컬 Web 사양 스튜디오 (`sa-spec ui`) 및 Pages 배포
+
+편집기에서 여러 Markdown과 `.puml` 파일을 오가지 않고 내장 로컬 Web UI로 전체 사양을 한눈에 볼 수 있습니다:
+
+- **실행 방법**: 프로젝트 폴더에서 `sa-spec ui`(기본 `http://127.0.0.1:4310`, `--port` / `--no-open` 지원)를 실행하거나, 루트의 `./ui.sh`(macOS/Linux) · `ui.bat`(Windows, Node.js 18+ 자동 확인)를 실행합니다. `init` / `upgrade` 시 워크스페이스가 자동 등록됩니다.
+- **주요 기능 및 빠른 이동**:
+  - 여러 로컬 `sa-spec` 프로젝트를 전환하거나 OS 폴더 선택기로 추가할 수 있습니다.
+  - 문서 내 `REQ-xxx` 번호를 클릭하면 해당 **SRS**로 바로 이동하며, `refs.md` 하이퍼링크, `master-schema` 테이블 선택 시 즉시 스크롤·하이라이트, 하단/우측 하단 `↑ TOP` 버튼을 제공합니다.
+  - `SRS`, `UML`(SVG), `OpenAPI`, `DB Schema`, `Handoff`, `History`, 대화형 `Risk Map` 조회와 상단 바의 `Check --strict`, `Reindex`, PDF 내보내기를 지원합니다.
+- **정적 Pages 자동 배포 (GitHub / GitLab / Bitbucket)**:
+  - 첫 `scc`(`spec:commit`) 전에 AI가 한 번만 Pages 자동 배포 여부를 묻고 `project/system-spec.md`에 기록하며 이후에는 다시 묻지 않습니다. 메인 브랜치 병합 시 CI가 `sa-spec ui --export`를 자동 실행합니다(수동 실행은 `sa-spec ui --export [dir]` / `sa-spec pages --provider <...>`).
 
 ---
 
