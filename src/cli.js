@@ -1413,10 +1413,16 @@ function finalizeReq(args) {
         }
       } else {
         const errMsg = (commitRes.stderr || commitRes.stdout || "").trim();
+        const isUnbornMissingIdentity =
+          !mainBranch &&
+          !hasHeadCommit(cwd) &&
+          /Author identity unknown|Please tell me who you are|unable to auto-detect email/i.test(errMsg);
         console.warn(
           `[Git 警告] 主分支 ${effectiveMainBranch} 提交未建立（可能無變更或尚未設定 Git user.name / user.email）${errMsg ? `: ${errMsg}` : "。"}`
         );
-        process.exitCode = 1;
+        if (!isUnbornMissingIdentity) {
+          process.exitCode = 1;
+        }
       }
     }
   } else {
