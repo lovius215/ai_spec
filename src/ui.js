@@ -1153,6 +1153,78 @@ function buildStudioHtml(packageVersion, options = {}) {
       background: #f1f5f9;
       color: #0f172a;
     }
+    .btn-back-inline {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-back-inline:hover {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+    .dash-quick-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+      max-width: 1060px;
+    }
+    .dash-nav-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .dash-nav-btn:hover {
+      background: var(--accent-soft);
+      border-color: #93c5fd;
+      color: #1d4ed8;
+    }
+    .dash-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .dash-table th, .dash-table td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: middle;
+    }
+    .dash-table th {
+      background: #f8fafc;
+      font-weight: 700;
+      color: #334155;
+      white-space: nowrap;
+    }
+    .dash-req-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .dash-tab-btn {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #1e40af;
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .dash-tab-btn:hover {
+      background: #dbeafe;
+      border-color: #93c5fd;
+    }
     .back-to-top {
       position: absolute;
       right: 24px;
@@ -1238,9 +1310,10 @@ function buildStudioHtml(packageVersion, options = {}) {
       workspaces: [],
       currentWs: "",
       project: null,
-      view: { kind: "project", doc: "systemSpec" }, // or { kind: "req", dir, deprecated, tab: "srs" }
+      view: { kind: "project", doc: "dashboard" }, // or { kind: "req", dir, deprecated, tab: "srs" }
       reqDetail: null,
       reqCache: {},
+      navHistory: [],
       pendingCount: 0,
       loadSeq: 0,
       filter: ""
@@ -1396,8 +1469,8 @@ function buildStudioHtml(packageVersion, options = {}) {
             return;
           }
         }
-        const allowedProjDocs = ["systemSpec", "index", "refs", "masterSchema", "riskMap"];
-        const docKey = state.view.kind === "project" && allowedProjDocs.includes(state.view.doc) ? state.view.doc : "systemSpec";
+        const allowedProjDocs = ["dashboard", "systemSpec", "index", "refs", "masterSchema", "riskMap"];
+        const docKey = state.view.kind === "project" && allowedProjDocs.includes(state.view.doc) ? state.view.doc : "dashboard";
         selectProjectDoc(docKey);
       } catch (err) {
         if (seq !== state.loadSeq) return;
@@ -1420,6 +1493,7 @@ function buildStudioHtml(packageVersion, options = {}) {
         !q || r.dir.toLowerCase().includes(q) || (r.title || "").toLowerCase().includes(q) || (r.id || "").toLowerCase().includes(q);
 
       const projLinks = [
+        { id: "dashboard", label: "總覽首頁 (Overview)" },
         { id: "systemSpec", label: "系統概覽 (system-spec)" },
         { id: "index", label: "需求索引 (index.md)" },
         { id: "refs", label: "關聯對照表 (refs.md)" },
@@ -1468,7 +1542,45 @@ function buildStudioHtml(packageVersion, options = {}) {
       });
     }
 
-    function selectProjectDoc(docKey) {
+    function pushNavHistory(nextView) {
+      if (!state.project || !state.view) return;
+      const cur = state.view;
+      if (
+        cur.kind === nextView.kind &&
+        cur.doc === nextView.doc &&
+        cur.dir === nextView.dir &&
+        Boolean(cur.deprecated) === Boolean(nextView.deprecated) &&
+        cur.tab === nextView.tab
+      ) {
+        return;
+      }
+      state.navHistory.push({ ...cur });
+      if (state.navHistory.length > 30) state.navHistory.shift();
+    }
+
+    function backButtonHtml() {
+      return state.navHistory.length > 0
+        ? '<button id="btnNavBack" type="button" class="btn-back-inline" title="返回上一頁">← 返回</button>'
+        : "";
+    }
+
+    function wireBackButton() {
+      const btn = $("btnNavBack");
+      if (btn) btn.addEventListener("click", goBackView);
+    }
+
+    function goBackView() {
+      if (state.navHistory.length === 0) return;
+      const prev = state.navHistory.pop();
+      if (prev.kind === "req" && prev.dir) {
+        selectReq(prev.dir, Boolean(prev.deprecated), prev.tab || "srs", { skipHistory: true });
+      } else {
+        selectProjectDoc(prev.doc || "systemSpec", { skipHistory: true });
+      }
+    }
+
+    function selectProjectDoc(docKey, opts = {}) {
+      if (!opts.skipHistory) pushNavHistory({ kind: "project", doc: docKey });
       state.loadSeq += 1;
       state.view = { kind: "project", doc: docKey };
       state.reqDetail = null;
@@ -1479,7 +1591,8 @@ function buildStudioHtml(packageVersion, options = {}) {
       $("contentArea").scrollTop = 0;
     }
 
-    async function selectReq(dir, isDeprecated, tab = "srs") {
+    async function selectReq(dir, isDeprecated, tab = "srs", opts = {}) {
+      if (!opts.skipHistory) pushNavHistory({ kind: "req", dir, deprecated: isDeprecated, tab });
       const seq = ++state.loadSeq;
       state.view = { kind: "req", dir, deprecated: isDeprecated, tab };
       $("btnPdf").disabled = isDeprecated;
@@ -1520,6 +1633,7 @@ function buildStudioHtml(packageVersion, options = {}) {
       if (!p) return;
       const docKey = state.view.doc;
       const titles = {
+        dashboard: "專案總覽首頁 (" + p.projectName + ")",
         systemSpec: "系統概覽 (project/system-spec.md)",
         index: "需求索引 (project/index.md)",
         refs: "Table / API 關聯對照表 (project/refs.md)",
@@ -1527,15 +1641,23 @@ function buildStudioHtml(packageVersion, options = {}) {
         riskMap: "互動式關聯與風險心智圖 (Risk Map)"
       };
       $("docHeader").innerHTML =
-        '<div class="doc-title-row"><h1 class="doc-title">' + esc(titles[docKey] || p.projectName) + '</h1>' +
+        '<div class="doc-title-row"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+        backButtonHtml() +
+        '<h1 class="doc-title">' + esc(titles[docKey] || p.projectName) + '</h1></div>' +
         '<div class="doc-meta"><span class="pill">' + esc(p.langLabel) + '</span>' +
         '<span class="pill">Spec v' + esc(p.specVersion) + '</span>' +
         '<span class="pill ' + statusClass(p.systemStatus) + '">' + esc(p.systemStatus) + '</span></div></div>';
+      wireBackButton();
 
       if (docKey === "riskMap") {
         const mapSrc = STATIC_MODE ? "./risk-map.html" : "/api/risk-map-html?ws=" + encodeURIComponent(state.currentWs);
         $("contentArea").innerHTML =
           '<div class="card full"><iframe class="risk-frame" src="' + mapSrc + '"></iframe></div>';
+        return;
+      }
+
+      if (docKey === "dashboard") {
+        renderDashboardView(p);
         return;
       }
 
@@ -1560,6 +1682,96 @@ function buildStudioHtml(packageVersion, options = {}) {
       if (docKey === "masterSchema") {
         enhanceMasterSchemaNavigation(mdBody);
       }
+      appendPageFooter();
+    }
+
+    function riskPillHtml(level) {
+      const lv = String(level || "").toUpperCase();
+      if (lv === "HIGH") return '<span class="pill high">HIGH</span>';
+      if (lv === "MEDIUM") return '<span class="pill medium">MEDIUM</span>';
+      if (lv === "LOW") return '<span class="pill low">LOW</span>';
+      return '<span class="pill">-</span>';
+    }
+
+    function renderDashboardView(p) {
+      const s = p.summary || {};
+      const statsHtml =
+        '<div class="stats-grid">' +
+        '<div class="stat-box"><div class="stat-label">已歸檔需求</div><div class="stat-val">' + (s.activeCount || 0) + '</div></div>' +
+        '<div class="stat-box"><div class="stat-label">草稿</div><div class="stat-val">' + (s.draftCount || 0) + '</div></div>' +
+        '<div class="stat-box"><div class="stat-label">已棄用</div><div class="stat-val">' + (s.deprecatedCount || 0) + '</div></div>' +
+        '<div class="stat-box"><div class="stat-label">高／中／低風險</div><div class="stat-val">' + (s.highRiskCount || 0) + ' / ' + (s.mediumRiskCount || 0) + ' / ' + (s.lowRiskCount || 0) + '</div></div>' +
+        '</div>';
+
+      const quickBar =
+        '<div class="dash-quick-bar">' +
+        '<button type="button" class="dash-nav-btn" data-dash-doc="systemSpec">📄 系統概覽 (system-spec)</button>' +
+        '<button type="button" class="dash-nav-btn" data-dash-doc="index">📑 需求索引 (index.md)</button>' +
+        '<button type="button" class="dash-nav-btn" data-dash-doc="refs">🔗 關聯對照表 (refs.md)</button>' +
+        '<button type="button" class="dash-nav-btn" data-dash-doc="masterSchema">🗄️ DB 快照 (master-schema)</button>' +
+        '<button type="button" class="dash-nav-btn" data-dash-doc="riskMap">🧭 互動風險圖譜 (Risk Map)</button>' +
+        '</div>';
+
+      const reqs = p.requirements || [];
+      let reqTableHtml = '<div class="card"><h2 style="margin-top:0;font-size:16px">現行需求與草稿總覽 (' + reqs.length + ')</h2>';
+      if (reqs.length === 0) {
+        reqTableHtml += '<p style="color:#64748b;font-size:13px;margin:0">目前尚無需求或草稿。</p>';
+      } else {
+        reqTableHtml +=
+          '<div style="overflow-x:auto"><table class="dash-table"><thead><tr>' +
+          '<th>編號</th><th>標題／目錄</th><th>狀態</th><th>風險</th><th>UML</th><th>快速開啟分頁</th>' +
+          '</tr></thead><tbody>' +
+          reqs.map((r) => {
+            const extLink = r.externalRef && /^https?:\\/\\//i.test(r.externalRef)
+              ? ' <a href="' + esc(r.externalRef) + '" target="_blank" rel="noopener noreferrer" style="font-size:11px">[外部單]</a>'
+              : '';
+            const tabs = [
+              { id: "srs", label: "SRS" },
+              { id: "uml", label: "UML" },
+              { id: "openapi", label: "OpenAPI" },
+              { id: "dbSchema", label: "DB" },
+              { id: "handoff", label: "Handoff" },
+              { id: "history", label: "History" }
+            ].map((t) =>
+              '<button type="button" class="dash-tab-btn" data-dash-dir="' + esc(r.dir) + '" data-dash-dep="0" data-dash-tab="' + t.id + '">' + t.label + '</button>'
+            ).join("");
+            return '<tr>' +
+              '<td style="white-space:nowrap"><a href="#req-' + esc(r.dir) + '" class="tbl-jump-link" data-dash-dir="' + esc(r.dir) + '" data-dash-dep="0" data-dash-tab="srs">' + esc(r.id) + '</a></td>' +
+              '<td><strong>' + esc(r.title || r.dir) + '</strong><div style="font-size:11.5px;color:#64748b"><code>' + esc(r.dir) + '</code>' + extLink + '</div></td>' +
+              '<td style="white-space:nowrap"><span class="pill ' + statusClass(r.status) + '">' + esc(r.status) + '</span></td>' +
+              '<td style="white-space:nowrap">' + riskPillHtml(r.riskLevel) + '</td>' +
+              '<td style="white-space:nowrap">' + (r.umlCount || 0) + '</td>' +
+              '<td><div class="dash-req-links">' + tabs + '</div></td>' +
+              '</tr>';
+          }).join("") +
+          '</tbody></table></div>';
+      }
+      reqTableHtml += '</div>';
+
+      const depReqs = p.deprecatedRequirements || [];
+      let depHtml = "";
+      if (depReqs.length > 0) {
+        depHtml = '<div class="card" style="margin-top:16px"><h2 style="margin-top:0;font-size:15px;color:#991b1b">已棄用需求 (_deprecated / ' + depReqs.length + ')</h2>' +
+          '<div style="overflow-x:auto"><table class="dash-table"><thead><tr><th>編號</th><th>目錄</th><th>棄用日期</th><th>原因</th></tr></thead><tbody>' +
+          depReqs.map((r) =>
+            '<tr><td><a href="#dep-' + esc(r.dir) + '" class="tbl-jump-link" data-dash-dir="' + esc(r.dir) + '" data-dash-dep="1" data-dash-tab="srs">' + esc(r.id) + '</a></td>' +
+            '<td><code>' + esc(r.dir) + '</code></td>' +
+            '<td style="white-space:nowrap">' + esc(r.deprecatedDate || "-") + '</td>' +
+            '<td>' + esc(r.deprecatedReason || "-") + '</td></tr>'
+          ).join("") +
+          '</tbody></table></div></div>';
+      }
+
+      $("contentArea").innerHTML = statsHtml + quickBar + reqTableHtml + depHtml;
+      $("contentArea").querySelectorAll("[data-dash-doc]").forEach((btn) => {
+        btn.addEventListener("click", () => selectProjectDoc(btn.getAttribute("data-dash-doc")));
+      });
+      $("contentArea").querySelectorAll("[data-dash-dir]").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.preventDefault();
+          selectReq(el.getAttribute("data-dash-dir"), el.getAttribute("data-dash-dep") === "1", el.getAttribute("data-dash-tab") || "srs");
+        });
+      });
       appendPageFooter();
     }
 
@@ -1708,9 +1920,12 @@ function buildStudioHtml(packageVersion, options = {}) {
 
       const extHtml = d.externalRef ? '<span>外部單號：<code>' + esc(d.externalRef) + '</code></span>' : "";
       $("docHeader").innerHTML =
-        '<div class="doc-title-row"><h1 class="doc-title">' + esc(d.dir) + '</h1>' +
+        '<div class="doc-title-row"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+        backButtonHtml() +
+        '<h1 class="doc-title">' + esc(d.dir) + '</h1></div>' +
         '<div class="doc-meta"><span class="pill ' + statusClass(d.status) + '">' + esc(d.status) + '</span>' + extHtml + '</div></div>' +
         tabsHtml;
+      wireBackButton();
 
       $("docHeader").querySelectorAll("[data-tab]").forEach((el) => {
         el.addEventListener("click", () => {
@@ -1870,7 +2085,7 @@ function buildStudioHtml(packageVersion, options = {}) {
 
     $("wsSelect").addEventListener("change", async (e) => {
       state.currentWs = e.target.value;
-      state.view = { kind: "project", doc: "systemSpec" };
+      state.view = { kind: "project", doc: "dashboard" };
       await loadProject();
     });
     $("reqFilter").addEventListener("input", (e) => {
@@ -2002,6 +2217,7 @@ function buildStudioHtml(packageVersion, options = {}) {
         else if (base === "index.md") selectProjectDoc("index");
         else if (base === "refs.md") selectProjectDoc("refs");
         else if (base === "master-schema.md") selectProjectDoc("masterSchema");
+        else if (base === "risk-map.html" || base === "mindmap.puml") selectProjectDoc("riskMap");
       }
     });
 

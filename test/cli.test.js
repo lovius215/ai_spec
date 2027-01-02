@@ -4380,6 +4380,9 @@ test("#49 sa-spec ui local web studio serves workspaces, req specs, risk map, an
   assert.match(home.text, /id="backToTopBtn"/);
   assert.match(home.text, /enhanceMasterSchemaNavigation/);
   assert.match(home.text, /appendPageFooter/);
+  assert.match(home.text, /goBackView/);
+  assert.match(home.text, /risk-map\.html/);
+  assert.match(home.text, /renderDashboardView/);
 
   // 1b. Native folder picker API
   const picked = JSON.parse((await reqHttp("POST", "/api/pick-folder")).text);
@@ -4474,6 +4477,7 @@ test("#49 sa-spec ui local web studio serves workspaces, req specs, risk map, an
   const riskHtml = await reqHttp("GET", `/api/risk-map-html?ws=${encodeURIComponent(ws1)}`);
   assert.equal(riskHtml.status, 200);
   assert.match(riskHtml.text, /<html/i);
+  assert.match(riskHtml.text, /standaloneBackBtn/);
 
   // 5. Deterministic action: check --strict & reindex
   const chk = JSON.parse((await reqHttp("POST", "/api/action", { ws: ws1, action: "check" })).text);

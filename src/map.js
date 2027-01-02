@@ -1137,7 +1137,10 @@ function buildInteractiveRiskMapHtml(riskMap) {
 </head>
 <body>
   <header>
-    <h1><span>🧭</span> ${escapeHtmlForMap(title)}</h1>
+    <div style="display:flex;align-items:center;gap:10px">
+      <button class="btn" id="standaloneBackBtn" type="button" style="display:none">← 返回</button>
+      <h1><span>🧭</span> ${escapeHtmlForMap(title)}</h1>
+    </div>
     <div class="kpis" id="kpis"></div>
   </header>
   <div class="toolbar">
@@ -1396,6 +1399,15 @@ function buildInteractiveRiskMapHtml(riskMap) {
       document.querySelectorAll("[data-filter]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-filter") === "ALL"));
       renderGraph(); renderInspector();
     });
+
+    const backBtn = document.getElementById("standaloneBackBtn");
+    if (backBtn && window.self === window.top && (window.history.length > 1 || document.referrer)) {
+      backBtn.style.display = "inline-block";
+      backBtn.addEventListener("click", () => {
+        if (window.history.length > 1) window.history.back();
+        else if (document.referrer) window.location.href = document.referrer;
+      });
+    }
 
     renderGraph();
     renderInspector();
